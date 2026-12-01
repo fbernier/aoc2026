@@ -1,0 +1,22 @@
+//! Day {{DAY}}: {{TITLE}}. https://adventofcode.com/{{YEAR}}/day/{{DAY}}
+use std::test::{assert_eq};
+use aoc::{solve};
+
+fn part1(input: &[u8]) -> Int {
+    0
+}
+
+fn part2(input: &[u8]) -> Int {
+    0
+}
+
+fn main() -> ExitCode with Sys, Env, Alloc, Panic, Stdout, Stderr {
+    solve({{DAY}}, part1, part2)
+}
+
+const EXAMPLE: Str = "{{EXAMPLE}}";
+
+#[test]
+fn part1_example() with Panic, Free {
+    assert_eq(part1(EXAMPLE.as_bytes()), 0)
+}

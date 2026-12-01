@@ -1,0 +1,5 @@
+# Puzzle inputs are not to be redistributed (adventofcode.com/about).
+/input/
+/.session
+/target/
+__pycache__/

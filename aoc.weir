@@ -1,0 +1,71 @@
+//! What every day shares: loading the puzzle input, printing both answers, and the parsing that
+//! most puzzles start with.
+use std::buf::{Buf};
+use std::bytes::{is_ascii_digit};
+use std::env::{arg};
+use std::error::{ErrorKind};
+use std::fs::{Blocking, cwd};
+use std::string::{Display, eprintln, println};
+use std::test::{assert_eq};
+
+/// The input of `day`: the file the first argument names, else `input/dayNN.txt`, read beneath
+/// the working directory.
+pub fn input(day: Int) -> Result<Buf<u8>, ErrorKind> with Sys portable, Env, Alloc portable {
+    with Blocking {
+        let d = cwd()?;
+        match arg(0) {
+            Some(p) => d.read_all(p.as_bytes()),
+            None => d.read_all(f"input/day{day:02}.txt".as_bytes()),
+        }
+    }
+}
+
+/// Runs both parts on `day`'s input and prints their answers, one per line.
+pub fn solve<A: Display + drops {Alloc}, B: Display + drops {Alloc}>(
+    day: Int,
+    part1: fn(&[u8]) -> A with Alloc, Panic,
+    part2: fn(&[u8]) -> B with Alloc, Panic,
+) -> ExitCode with Sys portable, Env, Alloc portable, Panic, Stdout, Stderr {
+    let b = match input(day) {
+        Ok(b) => b,
+        Err(e) => {
+            eprintln(&f"day {day}: cannot read the input: {e}");
+            return ExitCode::FAILURE
+        },
+    };
+    println(&f"part 1: {part1(b.as_bytes())}");
+    println(&f"part 2: {part2(b.as_bytes())}");
+    ExitCode::SUCCESS
+}
+
+/// Every integer written in `b`, in order: a run of decimal digits, negative when a `-` comes
+/// right before it.
+pub fn ints(b: &[u8]) -> Buf<Int> with Alloc, Panic {panic: raise} {
+    let out: Buf<Int> = Buf::new();
+    let i: usize = 0;
+    while i < b.len() {
+        if !is_ascii_digit(b[i]) {
+            i += 1;
+            continue
+        };
+        let neg = 0 < i && b[i - 1] == b'-';
+        let n = 0;
+        while i < b.len() && is_ascii_digit(b[i]) {
+            n = n * 10 + Int::from(b[i] - b'0');
+            i += 1
+        };
+        out.push(if neg { -n } else { n })
+    }
+    out
+}
+
+#[test]
+fn ints_reads_signs_and_skips_text() with Alloc, Panic {
+    let xs = ints(b"p=-3,14 v=0\n-x 72-5");
+    assert_eq(xs.len(), 5);
+    assert_eq(xs[0], -3);
+    assert_eq(xs[1], 14);
+    assert_eq(xs[2], 0);
+    assert_eq(xs[3], 72);
+    assert_eq(xs[4], -5);
+}
