@@ -1,21 +1,9 @@
 //! Day 1: Dusty Shed. https://adventofcode.com/2026/day/1
-use std::buf::{Buf};
-use std::map::{HashMap};
 use std::test::{assert_eq};
-use aoc::{ints, solve};
+use aoc::{solve};
 
-// The product of the three IDs that appear most often.
-fn part1(input: &[u8]) -> Int with Alloc, Panic {
-    let counts: HashMap<Int, Int> = HashMap::new();
-    let ids = ints(input);
-    for id in &ids {
-        let n = counts.get_or_insert(*id, 0);
-        *n += 1
-    };
-    let ranked: Buf<(Int, Int)> = Buf::new();
-    for e in counts.iter() { ranked.push((*e.1, *e.0)) };
-    ranked.sort_by(|a, b| a.0 > b.0);
-    ranked[0].1 * ranked[1].1 * ranked[2].1
+fn part1(input: &[u8]) -> Int {
+    0
 }
 
 fn part2(input: &[u8]) -> Int {
@@ -50,6 +38,6 @@ const EXAMPLE: Str = "57
 ";
 
 #[test]
-fn part1_example() with Alloc, Panic {
+fn part1_example() with Panic, Free {
     assert_eq(part1(EXAMPLE.as_bytes()), 186276)
 }
