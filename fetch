@@ -1,0 +1,31 @@
+#!/bin/sh
+# Downloads a day's input to input/dayNN.txt: ./fetch 3, or ./fetch for today's puzzle.
+# The session cookie is read from $AOC_SESSION, else from .session beside this script.
+set -eu
+cd "$(dirname "$0")"
+
+# Puzzles unlock at midnight US Eastern, so "today" is the day there.
+day=${1:-$(TZ=America/New_York date +%-d)}
+out=input/day$(printf %02d "$day").txt
+if [ -s "$out" ]; then
+    echo "$out already there"
+    exit 0
+fi
+
+session=${AOC_SESSION:-$(cat .session 2>/dev/null || true)}
+if [ -z "$session" ]; then
+    echo "no session: paste the adventofcode.com 'session' cookie into $(pwd)/.session" >&2
+    exit 1
+fi
+
+mkdir -p input
+# AoC asks automated tools to name a contact in the User-Agent.
+contact=$(git config user.email || echo unknown)
+if ! curl -fsS -A "aoc2026 ./fetch ($contact)" -b "session=$session" \
+    "https://adventofcode.com/2026/day/$day/input" -o "$out.part"; then
+    rm -f "$out.part"
+    echo "day $day: download failed (not unlocked yet, or the session expired)" >&2
+    exit 1
+fi
+mv "$out.part" "$out"
+echo "$out: $(wc -l <"$out") lines"

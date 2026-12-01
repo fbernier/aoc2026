@@ -15,8 +15,12 @@ weir fmt --write .
 A new day starts as a copy of the last one. Changing a `pub` signature in `aoc.weir` needs
 `weir interface --bless aoc.weir`, which the error names.
 
-Weir has no TLS, so inputs come from curl; they live in `input/` and are not committed:
+Weir has no TLS, so inputs come from `./fetch` (curl). Paste the `session` cookie of
+adventofcode.com (DevTools → Application → Cookies) into `.session` once, then:
 
 ```sh
-curl -fsS -b "session=$AOC_SESSION" https://adventofcode.com/2026/day/1/input -o input/day01.txt
+./fetch        # today's input, to input/dayNN.txt
+./fetch 3      # day 3's
 ```
+
+`input/` and `.session` are not committed.
