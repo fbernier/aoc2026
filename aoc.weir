@@ -20,11 +20,13 @@ pub fn input(day: Int) -> Result<Buf<u8>, ErrorKind> with Sys portable, Env, All
     }
 }
 
-/// Runs both parts on `day`'s input and prints their answers, one per line.
-pub fn solve<A: Display + drops {Alloc}, B: Display + drops {Alloc}>(
+/// Parses `day`'s input once, runs both parts on what `parse` made and prints their answers,
+/// one per line.
+pub fn solve<T: drops {Alloc}, A: Display + drops {Alloc}, B: Display + drops {Alloc}>(
     day: Int,
-    part1: fn(&[u8]) -> A with Alloc, Panic,
-    part2: fn(&[u8]) -> B with Alloc, Panic,
+    parse: fn(&[u8]) -> T with Alloc, Panic,
+    part1: fn(&T) -> A with Alloc, Panic,
+    part2: fn(&T) -> B with Alloc, Panic,
 ) -> ExitCode with Sys portable, Env, Alloc portable, Panic, Stdout, Stderr {
     let b = match input(day) {
         Ok(b) => b,
@@ -33,8 +35,9 @@ pub fn solve<A: Display + drops {Alloc}, B: Display + drops {Alloc}>(
             return ExitCode::FAILURE
         },
     };
-    println(&f"part 1: {part1(b.as_bytes())}");
-    println(&f"part 2: {part2(b.as_bytes())}");
+    let t = parse(b.as_bytes());
+    println(&f"part 1: {part1(&t)}");
+    println(&f"part 2: {part2(&t)}");
     ExitCode::SUCCESS
 }
 

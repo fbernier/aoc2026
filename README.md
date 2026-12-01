@@ -1,8 +1,9 @@
 # Advent of Code 2026 in Weir
 
 A Weir package: one file per day, `dayNN.weir`, beside `aoc.weir`, which every day `use`s.
-`solve` reads the input (the file named by the first argument, else `input/dayNN.txt`) and
-prints `part 1: …` and `part 2: …`; `ints` pulls every integer out of the text.
+`solve(day, parse, part1, part2)` reads the input (the file named by the first argument, else
+`input/dayNN.txt`), parses it once and prints `part 1: …` and `part 2: …`; `ints` pulls every
+integer out of the text.
 
 ```sh
 weir run day01.weir                  # interpret, on input/day01.txt

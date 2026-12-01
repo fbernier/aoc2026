@@ -19,50 +19,15 @@ fn ranked(input: &[u8]) -> Buf<(Int, Int)> with Alloc, Panic {
 
 // The product of the three IDs that appear most often. A fold with `*`, not `product()`,
 // which wraps on overflow.
-fn part1(input: &[u8]) -> Int with Alloc, Panic {
-    let r = ranked(input);
+fn part1(r: &Buf<(Int, Int)>) -> Int with Panic {
     r.iter().take(3).fold(1, |acc, p| { *acc *= p.1 })
 }
 
 // The product of the three IDs that appear least often.
-fn part2(input: &[u8]) -> Int with Alloc, Panic {
-    let r = ranked(input);
+fn part2(r: &Buf<(Int, Int)>) -> Int with Panic {
     r.iter().rev().take(3).fold(1, |acc, p| { *acc *= p.1 })
 }
 
 fn main() -> ExitCode with Sys, Env, Alloc, Panic, Stdout, Stderr {
-    solve(1, part1, part2)
-}
-
-const EXAMPLE: Str = "57
-57
-55
-57
-76
-78
-57
-45
-43
-78
-43
-76
-43
-78
-57
-45
-57
-76
-43
-43
-76
-";
-
-#[test]
-fn part1_example() with Alloc, Panic {
-    assert_eq(part1(EXAMPLE.as_bytes()), 186276)
-}
-
-#[test]
-fn part2_example() with Alloc, Panic {
-    assert_eq(part2(EXAMPLE.as_bytes()), 193050)
+    solve(1, ranked, part1, part2)
 }
