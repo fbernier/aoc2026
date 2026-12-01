@@ -1,0 +1,36 @@
+# The committed interface of this module (R-Interface): each `pub fn` and `pub const` entry is
+# what every caller outside the module is checked against. `weir interface --bless` rewrites it;
+# review its diff with the code's, and a dependency's on every upgrade.
+
+pub fn input__aoc2026__aoc[Sys: Sys, Env: Env, Alloc: Alloc](day: Int) -> Result<Buf__std__buf<u8>[_], ErrorKind__std__error>
+  bound Sys: Sys any portable
+  bound Env: Env any
+  bound Alloc: Alloc any portable
+  may diverge
+  aborts: Alloc.alloc
+  scheduling point: always
+  cleanup on an abort suspends on Sys
+
+pub fn ints__aoc2026__aoc[Alloc: Alloc, Panic: Panic](b: &Bytes) -> Buf__std__buf<Int>[_]
+  bound Alloc: Alloc any
+  bound Panic: Panic any
+  may diverge
+  aborts: Alloc.alloc, Panic.panic
+  scheduling point: Panic not quiet
+
+pub fn solve__aoc2026__aoc<A: drops {Alloc} canon(Display__std__string), B: drops {Alloc} canon(Display__std__string)>[Sys: Sys, Env: Env, Alloc: Alloc, Panic: Panic, Stdout: Stdout, Stderr: Stderr](day: Int, part1: fn[Alloc: Alloc[_], Panic: Panic](&Bytes) -> A, part2: fn[Alloc: Alloc[_], Panic: Panic](&Bytes) -> B) -> ExitCode
+  bound Sys: Sys any portable
+  bound Env: Env any
+  bound Alloc: Alloc any portable
+  bound Panic: Panic { panic: terminal } any
+  bound Stdout: Stdout any
+  bound Stderr: Stderr any
+  may diverge
+  aborts: Alloc.alloc
+  scheduling point: always
+  holds what may not move at a scheduling point: always
+  destroys values of A, B
+  callback part1: envelope edges {A, S}; handed to Alloc, Panic; pinned: Panic not portable | Stdout not portable; holds part2
+  callback part2: envelope edges {A, S}; handed to Alloc, Panic; pinned: always
+  cleanup on an abort suspends on Sys
+  writes regions type A, type B

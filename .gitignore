@@ -1,5 +1,4 @@
 # Puzzle inputs are not to be redistributed (adventofcode.com/about).
 /input/
-/.session
-/target/
-__pycache__/
+# Native builds: weir build -O dayNN.weir -o dayNN
+/day[0-9][0-9]
