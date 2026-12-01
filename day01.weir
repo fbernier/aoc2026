@@ -1,5 +1,6 @@
 //! Day 1: Dusty Shed. https://adventofcode.com/2026/day/1
 use std::buf::{Buf};
+use std::cmp::{Reverse};
 use std::map::{HashMap};
 use std::test::{assert_eq};
 use aoc::{ints, solve};
@@ -7,28 +8,26 @@ use aoc::{ints, solve};
 // Each distinct ID as (count, id), the most common first.
 fn ranked(input: &[u8]) -> Buf<(Int, Int)> with Alloc, Panic {
     let counts: HashMap<Int, Int> = HashMap::new();
-    let ids = ints(input);
-    for id in &ids {
+    for id in &ints(input) {
         let n = counts.get_or_insert(*id, 0);
         *n += 1
     };
-    let r: Buf<(Int, Int)> = Buf::new();
-    for e in counts.iter() { r.push((*e.1, *e.0)) };
-    r.sort_by(|a, b| a.0 > b.0);
+    let r: Buf<(Int, Int)> = counts.iter().map(|e| (*e.1, *e.0)).collect();
+    r.sort_by_key(|p| Reverse::new(p.0));
     r
 }
 
-// The product of the three IDs that appear most often.
+// The product of the three IDs that appear most often. A fold with `*`, not `product()`,
+// which wraps on overflow.
 fn part1(input: &[u8]) -> Int with Alloc, Panic {
     let r = ranked(input);
-    r[0].1 * r[1].1 * r[2].1
+    r.iter().take(3).fold(1, |acc, p| { *acc *= p.1 })
 }
 
 // The product of the three IDs that appear least often.
 fn part2(input: &[u8]) -> Int with Alloc, Panic {
     let r = ranked(input);
-    let n = r.len();
-    r[n - 1].1 * r[n - 2].1 * r[n - 3].1
+    r.iter().rev().take(3).fold(1, |acc, p| { *acc *= p.1 })
 }
 
 fn main() -> ExitCode with Sys, Env, Alloc, Panic, Stdout, Stderr {
