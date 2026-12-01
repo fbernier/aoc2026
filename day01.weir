@@ -4,22 +4,31 @@ use std::map::{HashMap};
 use std::test::{assert_eq};
 use aoc::{ints, solve};
 
-// The product of the three IDs that appear most often.
-fn part1(input: &[u8]) -> Int with Alloc, Panic {
+// Each distinct ID as (count, id), the most common first.
+fn ranked(input: &[u8]) -> Buf<(Int, Int)> with Alloc, Panic {
     let counts: HashMap<Int, Int> = HashMap::new();
     let ids = ints(input);
     for id in &ids {
         let n = counts.get_or_insert(*id, 0);
         *n += 1
     };
-    let ranked: Buf<(Int, Int)> = Buf::new();
-    for e in counts.iter() { ranked.push((*e.1, *e.0)) };
-    ranked.sort_by(|a, b| a.0 > b.0);
-    ranked[0].1 * ranked[1].1 * ranked[2].1
+    let r: Buf<(Int, Int)> = Buf::new();
+    for e in counts.iter() { r.push((*e.1, *e.0)) };
+    r.sort_by(|a, b| a.0 > b.0);
+    r
 }
 
-fn part2(input: &[u8]) -> Int {
-    0
+// The product of the three IDs that appear most often.
+fn part1(input: &[u8]) -> Int with Alloc, Panic {
+    let r = ranked(input);
+    r[0].1 * r[1].1 * r[2].1
+}
+
+// The product of the three IDs that appear least often.
+fn part2(input: &[u8]) -> Int with Alloc, Panic {
+    let r = ranked(input);
+    let n = r.len();
+    r[n - 1].1 * r[n - 2].1 * r[n - 3].1
 }
 
 fn main() -> ExitCode with Sys, Env, Alloc, Panic, Stdout, Stderr {
@@ -52,4 +61,9 @@ const EXAMPLE: Str = "57
 #[test]
 fn part1_example() with Alloc, Panic {
     assert_eq(part1(EXAMPLE.as_bytes()), 186276)
+}
+
+#[test]
+fn part2_example() with Alloc, Panic {
+    assert_eq(part2(EXAMPLE.as_bytes()), 193050)
 }
