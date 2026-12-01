@@ -1,33 +1,95 @@
 //! Day 1: Dusty Shed. https://adventofcode.com/2026/day/1
 use std::buf::{Buf};
-use std::cmp::{Reverse};
-use std::map::{HashMap};
-use std::test::{assert_eq};
-use aoc::{ints, solve};
+use aoc::{solve};
 
-// Each distinct ID as (count, id), the most common first.
-fn ranked(input: &[u8]) -> Buf<(Int, Int)> with Alloc, Panic {
-    let counts: HashMap<Int, Int> = HashMap::new();
-    for id in &ints(input) {
-        let n = counts.get_or_insert(*id, 0);
-        *n += 1
-    };
-    let r: Buf<(Int, Int)> = counts.iter().map(|e| (*e.1, *e.0)).collect();
-    r.sort_by_key(|p| Reverse::new(p.0));
-    r
+struct Pick: copy {
+    count: u32,
+    id: usize,
 }
 
-// The product of the three IDs that appear most often. A fold with `*`, not `product()`,
-// which wraps on overflow.
-fn part1(r: &Buf<(Int, Int)>) -> Int with Panic {
-    r.iter().take(3).fold(1, |acc, p| { *acc *= p.1 })
+// The three most and three least common IDs, each list in order from its extreme.
+struct Extremes: copy {
+    most: [Pick; 3],
+    least: [Pick; 3],
+}
+
+// Takes `p` into `top` if it is more common than the third, keeping `top` in order.
+fn offer_most(top: &mut [Pick; 3], p: Pick) {
+    if p.count <= top[2].count { return };
+    top[2] = p;
+    if top[1].count < top[2].count {
+        top[2] = top[1];
+        top[1] = p;
+        if top[0].count < top[1].count {
+            top[1] = top[0];
+            top[0] = p;
+        }
+    }
+}
+
+// Takes `p` into `low` if it is less common than the third, keeping `low` in order.
+fn offer_least(low: &mut [Pick; 3], p: Pick) {
+    if low[2].count <= p.count { return };
+    low[2] = p;
+    if p.count < low[1].count {
+        low[2] = low[1];
+        low[1] = p;
+        if p.count < low[0].count {
+            low[1] = low[0];
+            low[0] = p;
+        }
+    }
+}
+
+// Counts each ID in a table indexed by the ID itself, which grows to the largest one seen, then
+// picks the extremes in one pass over it: no hashing, no list of IDs, no sort.
+fn extremes(input: &[u8]) -> Extremes with Alloc, Panic {
+    let counts: Buf<u32> = Buf::new();
+    let id: usize = 0;
+    let digits = false;
+    for i in 0..input.len() {
+        let c = input[i];
+        if b'0' <= c && c <= b'9' {
+            id = id * 10 + usize::from(c - b'0');
+            digits = true
+        } else if digits {
+            if counts.len() <= id { counts.resize(id + 1, 0) };
+            counts[id] += 1;
+            id = 0;
+            digits = false
+        }
+    }
+    if digits {
+        if counts.len() <= id { counts.resize(id + 1, 0) };
+        counts[id] += 1
+    };
+    let none = Pick { count: 0, id: 0 };
+    let all = Pick { count: u32::MAX, id: 0 };
+    let e = Extremes { most: [none; 3], least: [all; 3] };
+    for id in 0..counts.len() {
+        let count = counts[id];
+        if count == 0 { continue };
+        let p = Pick { count, id };
+        offer_most(&mut e.most, p);
+        offer_least(&mut e.least, p)
+    }
+    e
+}
+
+fn product(ps: &[Pick; 3]) -> Int with Panic {
+    ps[0].id.wrap::<Int>() * ps[1].id.wrap::<Int>() * ps[2].id.wrap::<Int>()
+}
+
+// The product of the three IDs that appear most often.
+fn part1(e: &Extremes) -> Int with Panic {
+    product(&e.most)
 }
 
 // The product of the three IDs that appear least often.
-fn part2(r: &Buf<(Int, Int)>) -> Int with Panic {
-    r.iter().rev().take(3).fold(1, |acc, p| { *acc *= p.1 })
+fn part2(e: &Extremes) -> Int with Panic {
+    product(&e.least)
 }
 
 fn main() -> ExitCode with Sys, Env, Alloc, Panic, Stdout, Stderr {
-    solve(1, ranked, part1, part2)
+    solve(1, extremes, part1, part2)
 }

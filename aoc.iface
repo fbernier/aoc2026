@@ -18,7 +18,7 @@ pub fn ints__aoc2026__aoc[Alloc: Alloc, Panic: Panic](b: &Bytes) -> Buf__std__bu
   aborts: Alloc.alloc, Panic.panic
   scheduling point: Panic not quiet
 
-pub fn solve__aoc2026__aoc<T: drops {Alloc}, A: drops {Alloc} canon(Display__std__string), B: drops {Alloc} canon(Display__std__string)>[Sys: Sys, Env: Env, Alloc: Alloc, Panic: Panic, Stdout: Stdout, Stderr: Stderr](day: Int, parse: fn[Alloc: Alloc[_], Panic: Panic](&Bytes) -> T, part1: fn[Alloc: Alloc[_], Panic: Panic](&T) -> A, part2: fn[Alloc: Alloc[_], Panic: Panic](&T) -> B) -> ExitCode
+pub fn solve__aoc2026__aoc<T: drops {Alloc}, A: drops {Alloc} canon(Display__std__string), B: drops {Alloc} canon(Display__std__string)>[Sys: Sys, Env: Env, Alloc: Alloc, Panic: Panic, Stdout: Stdout, Stderr: Stderr](day: Int, parse: fn[Alloc: Alloc[_], Panic: Panic {panic: terminal}](&Bytes) -> T, part1: fn[Alloc: Alloc[_], Panic: Panic {panic: terminal}](&T) -> A, part2: fn[Alloc: Alloc[_], Panic: Panic {panic: terminal}](&T) -> B) -> ExitCode
   bound Sys: Sys any portable
   bound Env: Env any
   bound Alloc: Alloc any portable

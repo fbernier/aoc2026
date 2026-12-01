@@ -24,9 +24,9 @@ pub fn input(day: Int) -> Result<Buf<u8>, ErrorKind> with Sys portable, Env, All
 /// one per line.
 pub fn solve<T: drops {Alloc}, A: Display + drops {Alloc}, B: Display + drops {Alloc}>(
     day: Int,
-    parse: fn(&[u8]) -> T with Alloc, Panic,
-    part1: fn(&T) -> A with Alloc, Panic,
-    part2: fn(&T) -> B with Alloc, Panic,
+    parse: fn(&[u8]) -> T with Alloc, Panic {panic: terminal},
+    part1: fn(&T) -> A with Alloc, Panic {panic: terminal},
+    part2: fn(&T) -> B with Alloc, Panic {panic: terminal},
 ) -> ExitCode with Sys portable, Env, Alloc portable, Panic, Stdout, Stderr {
     let b = match input(day) {
         Ok(b) => b,
