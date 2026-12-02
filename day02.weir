@@ -1,0 +1,179 @@
+//! Day 2: Fulminating Farmland. https://adventofcode.com/2026/day/2
+use std::buf::{Buf};
+use std::bytes::{trim};
+use std::debug::{Debug, DeriveDebug};
+use std::string::{Display, Fmt};
+use std::test::{assert_eq, assert_err};
+use aoc::{try_solve};
+
+// The waypoint colours in the order they repeat.
+enum Colour: copy {
+    R,
+    O,
+    Y,
+    G,
+    B,
+    V,
+}
+
+// Every colour, in the order the waypoints repeat.
+const COLOURS: [Colour; 6] = [R, O, Y, G, B, V];
+
+impl Colour {
+    // The colour the waypoint byte `c` names, `None` for any other byte.
+    fn parse(c: u8) -> Option<Colour> {
+        match c {
+            b'r' => Some(R),
+            b'o' => Some(O),
+            b'y' => Some(Y),
+            b'g' => Some(G),
+            b'b' => Some(B),
+            b'v' => Some(V),
+            _ => None,
+        }
+    }
+
+    // Its place in the repeating pattern, `r` at 0.
+    fn index(self) -> u8 ensures result < 6 {
+        match self {
+            R => 0,
+            O => 1,
+            Y => 2,
+            G => 3,
+            B => 4,
+            V => 5,
+        }
+    }
+
+    // How far the next waypoint of colour `to` lies past one of this colour: never 0, since the
+    // robot must leave the waypoint it stands on.
+    fn steps_to(self, to: Colour) -> u8 ensures 1 <= result, result <= 6 {
+        let a = self.index();
+        let t = to.index();
+        if a < t { t - a } else { t + 6 - a }
+    }
+}
+
+// What both parts need of the program, gathered in one pass over its bytes.
+struct Walk: copy {
+    // How far the program as written takes the robot.
+    distance: u64,
+    len: u64,
+    // Bit `i` set for each colour of index `i` the program names.
+    seen: u8,
+}
+
+impl Debug for Walk = DeriveDebug;
+
+// A byte of the program that names no colour, and its place among the instructions.
+struct NotAColour: copy {
+    at: usize,
+    byte: u8,
+}
+
+impl Display for NotAColour {
+    fn fmt(&self) with Fmt {
+        (&f"not a waypoint colour: '{char::from(self.byte)}' at {self.at}").fmt()
+    }
+}
+
+fn walk(input: &[u8]) -> Result<Walk, NotAColour> with Panic {
+    let b = trim(input);
+    let at = R;
+    let distance: u64 = 0;
+    let seen: u8 = 0;
+    for i in 0..b.len() {
+        let c = Colour::parse(b[i]).ok_or(NotAColour { at: i, byte: b[i] })?;
+        distance += u64::from(at.steps_to(c));
+        seen |= 1 << c.index();
+        at = c
+    }
+    Ok(Walk { distance, len: u64::from(b.len()), seen })
+}
+
+// The distance the robot travels from the first red waypoint.
+fn part1(w: &Walk) -> u64 {
+    w.distance
+}
+
+// Greedy takes every waypoint of the colour it stands on (6 each), then the nearest colour behind
+// it, so it visits r, v, b, g, y, o in that order, skipping absent ones. Each arrival at a new
+// colour falls short of 6 by its gap, and the gaps add up to how far behind r the last colour is:
+// the lowest non-red one present.
+fn part2(w: &Walk) -> u64 with Panic {
+    let rest = w.seen & 0b111110;
+    let short = if rest == 0 { 0 } else { 6 - u64::from(rest.trailing_zeros()) };
+    w.len * 6 - short
+}
+
+fn main() -> ExitCode with Sys, Env, Alloc, Panic, Stdout, Stderr {
+    try_solve(2, walk, part1, part2)
+}
+
+fn program(b: &[u8]) -> Walk with Panic {
+    walk(b).expect("a program")
+}
+
+#[test]
+fn part1_examples() with Panic, Free {
+    assert_eq(part1(&program(b"obbvb")), 16);
+    assert_eq(part1(&program(b"roygbv")), 11);
+    assert_eq(part1(&program(b"vbgyor")), 30);
+    assert_eq(part1(&program(b"vvvvvv\n")), 35);
+}
+
+#[test]
+fn part2_examples() with Panic, Free {
+    assert_eq(part2(&program(b"rybryb")), 32);
+    assert_eq(part2(&program(b"vrvbvg")), 33);
+    assert_eq(part2(&program(b"groovyyoyo")), 55);
+    assert_eq(part2(&program(b"roygbvroygbvroygbv")), 103);
+}
+
+#[test]
+fn rejects_whitespace_inside() with Panic, Free {
+    let e = assert_err(walk(b"ro g\n"));
+    assert_eq(e.at, 2);
+    assert_eq(e.byte, b' ');
+}
+
+// The rule as the puzzle states it: before each move, the instruction left that goes furthest.
+fn greedy(p: &[u8]) -> u64 with Panic {
+    let left: [usize; 6] = [0; 6];
+    for i in 0..p.len() { left[usize::from(Colour::parse(p[i]).expect("a colour").index())] += 1 };
+    let at = R;
+    let total: u64 = 0;
+    for _ in 0..p.len() {
+        let best = R;
+        let far: u8 = 0;
+        for to in &COLOURS {
+            let d = at.steps_to(*to);
+            if left[usize::from(to.index())] > 0 && far < d {
+                best = *to;
+                far = d
+            }
+        }
+        left[usize::from(best.index())] -= 1;
+        total += u64::from(far);
+        at = best
+    }
+    total
+}
+
+// Both depend only on which colours are present and how many instructions there are: every set
+// of colours, two of each.
+#[test]
+fn part2_matches_greedy() with Alloc, Panic {
+    let letters = b"roygbv";
+    let p: Buf<u8> = Buf::new();
+    for set in 0..64 {
+        p.clear();
+        for c in 0..6 {
+            if set >> c & 1 == 1 {
+                p.push(letters[c]);
+                p.push(letters[c])
+            }
+        }
+        assert_eq(part2(&program(p.as_bytes())), greedy(p.as_bytes()))
+    }
+}
