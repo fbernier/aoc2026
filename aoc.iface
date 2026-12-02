@@ -35,3 +35,21 @@ pub fn solve__aoc2026__aoc<T: drops {Alloc}, A: drops {Alloc} canon(Display__std
   callback part2: envelope edges {A, S}; handed to Alloc, Panic; pinned: always
   cleanup on an abort suspends on Sys
   writes regions type A, type B, type T
+
+pub fn try_solve__aoc2026__aoc<T: drops {Alloc}, E: drops {Alloc} canon(Display__std__string), A: drops {Alloc} canon(Display__std__string), B: drops {Alloc} canon(Display__std__string)>[Sys: Sys, Env: Env, Alloc: Alloc, Panic: Panic, Stdout: Stdout, Stderr: Stderr](day: Int, parse: fn[Alloc: Alloc[_], Panic: Panic {panic: terminal}](&Bytes) -> Result<T, E>, part1: fn[Alloc: Alloc[_], Panic: Panic {panic: terminal}](&T) -> A, part2: fn[Alloc: Alloc[_], Panic: Panic {panic: terminal}](&T) -> B) -> ExitCode
+  bound Sys: Sys any portable
+  bound Env: Env any
+  bound Alloc: Alloc any portable
+  bound Panic: Panic { panic: terminal } any
+  bound Stdout: Stdout any
+  bound Stderr: Stderr any
+  may diverge
+  aborts: Alloc.alloc
+  scheduling point: always
+  holds what may not move at a scheduling point: always
+  destroys values of A, B, E, T
+  callback parse: envelope edges {A, S}; handed to Alloc, Panic; pinned: Panic not portable | Stderr not portable | Stdout not portable; holds part1, part2
+  callback part1: envelope edges {A, S}; handed to Alloc, Panic; pinned: always; holds part2
+  callback part2: envelope edges {A, S}; handed to Alloc, Panic; pinned: always
+  cleanup on an abort suspends on Sys
+  writes regions type A, type B, type E, type T
