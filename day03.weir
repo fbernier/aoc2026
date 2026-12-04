@@ -1,0 +1,230 @@
+//! Day 3: Foggy Forest. https://adventofcode.com/2026/day/3
+use std::buf::{Buf};
+use std::bytes::{lines};
+use std::cmp::{DeriveEq, Eq};
+use std::debug::{Debug, DeriveDebug};
+use std::fs::{Blocking, cwd};
+use std::rand::{Xoshiro};
+use std::string::{Display, Fmt};
+use std::test::{assert_eq, assert_err};
+use aoc::{input, solve};
+
+// A tree's column and row.
+struct Tree: copy {
+    x: usize,
+    y: usize,
+}
+
+impl Debug for Tree = DeriveDebug;
+
+// The map twice: a bit per position, for lookups, and every tree in reading order, for pairs.
+// Row `y` is the `words` u64s of `bits` from `y * words`, column `x` bit `x % 64` of word `x / 64`.
+struct Map {
+    bits: Buf<u64>,
+    words: usize,
+    width: usize,
+    height: usize,
+    trees: Buf<Tree>,
+}
+
+impl Debug for Map = DeriveDebug;
+
+impl Map {
+    // Whether a tree stands at column `x` of row `y`, both inside the map.
+    fn has(&self, x: usize, y: usize) -> Bool with Panic {
+        self.bits[y * self.words + x / 64] >> (x % 64) & 1 == 1
+    }
+}
+
+// Why a map could not be read; rows and columns count from 0.
+enum BadMap: copy {
+    // A byte that is neither `#` nor `.`, at its row and column.
+    NotGround(usize, usize, u8),
+    // A row not as wide as the first.
+    Ragged(usize),
+}
+
+impl Eq for BadMap = DeriveEq;
+
+impl Debug for BadMap = DeriveDebug;
+
+impl Display for BadMap {
+    fn fmt(&self) with Fmt {
+        match *self {
+            NotGround(y, x, c) => (&f"row {y}, column {x}: '{char::from(c)}' is neither '#' nor '.'").fmt(),
+            Ragged(y) => (&f"row {y} is not as wide as the first").fmt(),
+        }
+    }
+}
+
+fn map(input: &[u8]) -> Result<Map, BadMap> with Alloc, Panic {
+    let bits: Buf<u64> = Buf::new();
+    let trees: Buf<Tree> = Buf::new();
+    let width: usize = 0;
+    let words: usize = 0;
+    let height: usize = 0;
+    for line in lines(input) {
+        if height == 0 {
+            width = line.len();
+            words = (width + 63) / 64
+        } else if line.len() != width {
+            return Err(Ragged(height))
+        };
+        let base = bits.len();
+        bits.resize(base + words, 0);
+        for x in 0..line.len() {
+            match line[x] {
+                b'#' => {
+                    bits[base + x / 64] |= 1 << (x % 64);
+                    trees.push(Tree { x, y: height })
+                },
+                b'.' => (),
+                c => return Err(NotGround(height, x, c)),
+            }
+        }
+        height += 1
+    }
+    Ok(Map { bits, words, width, height, trees })
+}
+
+// Which squares count: those whose sides run along the grid, or those at any rotation.
+enum Turn: copy {
+    Aligned,
+    Any,
+}
+
+// Going around a square, one side's vector (dx, dy) has dx >= 1 and dy >= 0: from tree `a` to
+// tree `b`, the corners after them are (b.x - dy, b.y + dx) and (a.x - dy, a.y + dx). Counting
+// each such pair of trees whose other two corners hold trees counts every square once.
+fn squares(m: &Map, turn: Turn) -> u64 with Panic {
+    let height = m.height;
+    let t = &m.trees;
+    let total: u64 = 0;
+    for i in 0..t.len() {
+        let a = t[i];
+        // How far below `a` the side may end: the last corner must not leave the map's left edge.
+        let reach = match turn {
+            Aligned => 0,
+            Any => a.x,
+        };
+        let later = &t[i + 1..];
+        for b in later {
+            let dy = b.y - a.y;
+            // Trees come in reading order, so `dy` only grows from here; from the last row no
+            // side has room to turn.
+            if dy > reach || b.y + 1 >= height { break };
+            if b.x <= a.x { continue };
+            let dx = b.x - a.x;
+            if b.y + dx < height && m.has(b.x - dy, b.y + dx) && m.has(a.x - dy, a.y + dx) {
+                total += 1
+            }
+        }
+    }
+    total
+}
+
+fn part1(m: &Map) -> u64 with Panic {
+    squares(m, Aligned)
+}
+
+fn part2(m: &Map) -> u64 with Panic {
+    squares(m, Any)
+}
+
+fn main() -> ExitCode with Sys, Env, Alloc, Panic, Stdout, Stderr {
+    let b = with Blocking { input(&cwd().expect("cannot open the working directory"), 3) };
+    solve(3, b, map, part1, part2)
+}
+
+fn parsed(b: &[u8]) -> Map with Alloc, Panic {
+    map(b).expect("a map")
+}
+
+#[test]
+fn aligned_examples() with Alloc, Panic {
+    assert_eq(part1(&parsed(b"#...#\n.....\n.....\n.....\n#...#\n")), 1);
+    assert_eq(part1(&parsed(b".#..#\n.....\n.....\n.#..#\n.....\n")), 1);
+    assert_eq(part1(&parsed(b".....\n.....\n.##..\n.##..\n.....\n")), 1);
+    assert_eq(part1(&parsed(b"#.###\n.##.#\n##.##\n.#.#.\n.##.#\n")), 1);
+    assert_eq(part1(&parsed(b"#..#\n.##.\n.##.\n#..#\n")), 2);
+    assert_eq(part1(&parsed(b"#...#\n.....\n..#.#\n.....\n#.#.#\n")), 2);
+    assert_eq(
+        part1(&parsed(b"#...#..\n.......\n..#...#\n.......\n#...#..\n.......\n..#...#\n")),
+        2,
+    );
+    assert_eq(part1(&parsed(b".##..\n.##.#\n.....\n#.##.\n..##.\n")), 2);
+    assert_eq(part1(&parsed(b"#.#.#\n.....\n#.#.#\n.....\n#.#.#\n")), 5);
+    assert_eq(part1(&parsed(b"#####\n#####\n#####\n#####\n#####\n")), 30);
+}
+
+#[test]
+fn rotated_examples() with Alloc, Panic {
+    assert_eq(part2(&parsed(b"#...#\n.....\n.....\n.....\n#...#\n")), 1);
+    assert_eq(part2(&parsed(b".#...\n....#\n.....\n#....\n...#.\n")), 1);
+    assert_eq(part2(&parsed(b"..#..\n.....\n#...#\n.....\n..#..\n")), 1);
+    assert_eq(
+        part2(&parsed(b"....#..\n.......\n#......\n.......\n......#\n.......\n..#....\n")),
+        1,
+    );
+    assert_eq(
+        part2(&parsed(b"#..#..#\n.......\n.......\n#..#..#\n.......\n.......\n#..#..#\n")),
+        6,
+    );
+    assert_eq(
+        part2(&parsed(b"..#....\n....#..\n.#....#\n...#...\n#....#.\n..#....\n....#..\n")),
+        6,
+    );
+    assert_eq(part2(&parsed(b"#.###\n.##.#\n##.##\n.#.#.\n.##.#\n")), 5);
+    assert_eq(
+        part2(&parsed(b"#######\n#######\n#######\n#######\n#######\n#######\n#######\n")),
+        196,
+    );
+}
+
+#[test]
+fn rejects_bad_maps() with Alloc, Panic {
+    assert_eq(assert_err(map(b"#.\n#x\n")), NotGround(1, 1, b'x'));
+    assert_eq(assert_err(map(b"#.\n#\n")), Ragged(1));
+}
+
+// Every corner, every side vector short enough to fit the map's height: what `squares` counts,
+// by the definition.
+fn squares_by_corners(m: &Map, turn: Turn) -> u64 with Panic {
+    let rise = match turn {
+        Aligned => 1,
+        Any => m.height,
+    };
+    let n: u64 = 0;
+    for y in 0..m.height {
+        for x in 0..m.width {
+            for dx in 1..m.height {
+                for dy in 0..rise {
+                    let ok = x + dx < m.width && dy <= x && y + dy + dx < m.height;
+                    if ok
+                        && m.has(x, y)
+                        && m.has(x + dx, y + dy)
+                        && m.has(x + dx - dy, y + dy + dx)
+                        && m.has(x - dy, y + dx)
+                    {
+                        n += 1
+                    }
+                }
+            }
+        }
+    }
+    n
+}
+
+// A map wider than a word, so lookups cross a word boundary, dense enough to hold many squares.
+#[test]
+fn squares_matches_corners() with Alloc, Panic {
+    let g = Xoshiro::seed(3);
+    let text: Buf<u8> = Buf::new();
+    for _ in 0..5 {
+        for _ in 0..66 { text.push(if g.next_u64() % 100 < 35 { b'#' } else { b'.' }) };
+        text.push(b'\n')
+    }
+    let m = parsed(text.as_bytes());
+    assert_eq(squares(&m, Aligned), squares_by_corners(&m, Aligned));
+    assert_eq(squares(&m, Any), squares_by_corners(&m, Any));
+}
