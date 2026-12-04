@@ -1,6 +1,7 @@
 //! Day 1: Dusty Shed. https://adventofcode.com/2026/day/1
 use std::buf::{Buf};
-use aoc::{solve};
+use std::fs::{Blocking, cwd};
+use aoc::{Never, input, solve};
 
 struct Pick: copy {
     count: u32,
@@ -43,7 +44,7 @@ fn offer_least(low: &mut [Pick; 3], p: Pick) {
 
 // Counts each ID in a table indexed by the ID itself, which grows to the largest one seen, then
 // picks the extremes in one pass over it: no hashing, no list of IDs, no sort.
-fn extremes(input: &[u8]) -> Extremes with Alloc, Panic {
+fn extremes(input: &[u8]) -> Result<Extremes, Never> with Alloc, Panic {
     let counts: Buf<u32> = Buf::new();
     let id: usize = 0;
     let digits = false;
@@ -73,7 +74,7 @@ fn extremes(input: &[u8]) -> Extremes with Alloc, Panic {
         offer_most(&mut e.most, p);
         offer_least(&mut e.least, p)
     }
-    e
+    Ok(e)
 }
 
 fn product(ps: &[Pick; 3]) -> Int with Panic {
@@ -91,5 +92,6 @@ fn part2(e: &Extremes) -> Int with Panic {
 }
 
 fn main() -> ExitCode with Sys, Env, Alloc, Panic, Stdout, Stderr {
-    solve(1, extremes, part1, part2)
+    let b = with Blocking { input(&cwd().expect("cannot open the working directory"), 1) };
+    solve(1, b, extremes, part1, part2)
 }

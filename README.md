@@ -1,10 +1,11 @@
 # Advent of Code 2026 in Weir
 
 A Weir package: one file per day, `dayNN.weir`, beside `aoc.weir`, which every day `use`s.
-`solve(day, parse, part1, part2)` reads the input (the file named by the first argument, else
-`input/dayNN.txt`), parses it once and prints `part 1: …` and `part 2: …`; `try_solve` does the
-same for a `parse` that answers a `Result`, printing its error instead. `ints` pulls every
-integer out of the text.
+`input(dir, day)` reads the file named by the first argument, else `input/dayNN.txt`, beneath
+`dir`, under whichever `Fs` handler is installed; a day's `main` reads it
+`with Blocking { input(&cwd()…, day) }`. `solve(day, input, parse, part1, part2)` parses it once
+and prints `part 1: …` and `part 2: …`, or the error `parse` answers instead; a `parse` that
+accepts any input answers `Result<T, Never>`. `ints` pulls every integer out of the text.
 
 ```sh
 weir run day01.weir                  # interpret, on input/day01.txt

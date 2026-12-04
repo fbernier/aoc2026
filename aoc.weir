@@ -1,77 +1,59 @@
 //! What every day shares: loading the puzzle input, printing both answers, and the parsing that
-//! most puzzles start with.
+//! most puzzles start with. A day's `main` reads its input under the file system it chooses,
+//! then hands it over: `let b = with Blocking { input(&cwd()…, day) }; solve(day, b, …)`.
 use std::buf::{Buf};
 use std::bytes::{is_ascii_digit};
 use std::env::{arg};
 use std::error::{ErrorKind};
-use std::fs::{Blocking, cwd};
-use std::string::{Display, eprintln, println};
+use std::fs::{Dir, Fs};
+use std::string::{Display, Fmt, eprintln, println};
 use std::test::{assert_eq};
 
-/// The input of `day`: the file the first argument names, else `input/dayNN.txt`, read beneath
-/// the working directory.
-pub fn input(day: Int) -> Result<Buf<u8>, ErrorKind> with Sys portable, Env, Alloc portable {
-    with Blocking {
-        let d = cwd()?;
-        match arg(0) {
-            Some(p) => d.read_all(p.as_bytes()),
-            None => d.read_all(f"input/day{day:02}.txt".as_bytes()),
-        }
+/// The input of `day`, read beneath `dir`: the file the first argument names, else
+/// `input/dayNN.txt`.
+pub fn input(dir: &Dir, day: Int) -> Result<Buf<u8>, ErrorKind> with Fs, Env, Alloc portable {
+    match arg(0) {
+        Some(p) => dir.read_all(p.as_bytes()),
+        None => dir.read_all(f"input/day{day:02}.txt".as_bytes()),
     }
 }
 
-/// Parses `day`'s input once, runs both parts on what `parse` made and prints their answers,
-/// one per line.
-pub fn solve<T: drops {Alloc}, A: Display + drops {Alloc}, B: Display + drops {Alloc}>(
-    day: Int,
-    parse: fn(&[u8]) -> T with Alloc, Panic {panic: terminal},
-    part1: fn(&T) -> A with Alloc, Panic {panic: terminal},
-    part2: fn(&T) -> B with Alloc, Panic {panic: terminal},
-) -> ExitCode with Sys portable, Env, Alloc portable, Panic, Stdout, Stderr {
-    let Some(b) = load(day) else { return ExitCode::FAILURE };
-    answer(&parse(b.as_bytes()), part1, part2);
-    ExitCode::SUCCESS
+/// The error of a parse that cannot fail: it has no value.
+pub enum Never: copy {}
+
+impl Display for Never {
+    fn fmt(&self) with Fmt {
+        match *self {}
+    }
 }
 
-/// `solve` for a `parse` that rejects malformed input: its error is printed instead of the
-/// answers.
-pub fn try_solve<T: drops {Alloc}, E: Display + drops {Alloc}, A: Display + drops {Alloc}, B: Display + drops {Alloc}>(
+/// Parses `day`'s `input` once, runs both parts on what `parse` made and prints their answers,
+/// one per line; or prints why the input could not be read or parsed. A `parse` that accepts
+/// every input answers `Result<T, Never>`.
+pub fn solve<T: drops {Alloc}, E: Display + drops {Alloc}, A: Display + drops {Alloc}, B: Display + drops {Alloc}>(
     day: Int,
+    input: Result<Buf<u8>, ErrorKind>,
     parse: fn(&[u8]) -> Result<T, E> with Alloc, Panic {panic: terminal},
     part1: fn(&T) -> A with Alloc, Panic {panic: terminal},
     part2: fn(&T) -> B with Alloc, Panic {panic: terminal},
-) -> ExitCode with Sys portable, Env, Alloc portable, Panic, Stdout, Stderr {
-    let Some(b) = load(day) else { return ExitCode::FAILURE };
-    match parse(b.as_bytes()) {
-        Ok(t) => {
-            answer(&t, part1, part2);
-            ExitCode::SUCCESS
-        },
-        Err(e) => {
-            eprintln(&f"day {day}: {e}");
-            ExitCode::FAILURE
-        },
-    }
-}
-
-// `day`'s input, or `None` once why it cannot be read is printed.
-fn load(day: Int) -> Option<Buf<u8>> with Sys portable, Env, Alloc portable, Stderr {
-    match input(day) {
-        Ok(b) => Some(b),
+) -> ExitCode with Alloc, Panic, Stdout, Stderr {
+    let b = match input {
+        Ok(b) => b,
         Err(e) => {
             eprintln(&f"day {day}: cannot read the input: {e}");
-            None
+            return ExitCode::FAILURE
         },
-    }
-}
-
-fn answer<T, A: Display + drops {Alloc}, B: Display + drops {Alloc}>(
-    t: &T,
-    part1: fn(&T) -> A with Alloc, Panic {panic: terminal},
-    part2: fn(&T) -> B with Alloc, Panic {panic: terminal},
-) with Alloc, Panic, Stdout {
-    println(&f"part 1: {part1(t)}");
-    println(&f"part 2: {part2(t)}");
+    };
+    let t = match parse(b.as_bytes()) {
+        Ok(t) => t,
+        Err(e) => {
+            eprintln(&f"day {day}: {e}");
+            return ExitCode::FAILURE
+        },
+    };
+    println(&f"part 1: {part1(&t)}");
+    println(&f"part 2: {part2(&t)}");
+    ExitCode::SUCCESS
 }
 
 /// Every integer written in `b`, in order: a run of decimal digits, negative when a `-` comes
