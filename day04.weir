@@ -1,0 +1,159 @@
+//! Day 4: Perilous Pier. https://adventofcode.com/2026/day/4
+use std::buf::{Buf};
+use std::bytes::{lines};
+use std::cmp::{DeriveEq, Eq};
+use std::debug::{Debug, DeriveDebug};
+use std::fs::{Blocking, cwd};
+use std::string::{Display, Fmt};
+use std::test::{assert, assert_eq, assert_err};
+use aoc::{input, solve};
+
+// Every barcode's bytes back to back, each a colour (`roygbv`) or `?` for one that can't be
+// read; barcode `k` ends at `ends[k]`. Joined, they are the one long barcode of part 2.
+struct Barcodes {
+    colours: Buf<u8>,
+    ends: Buf<usize>,
+}
+
+impl Debug for Barcodes = DeriveDebug;
+
+// A byte that is neither a colour nor `?`, at its line and column, both from 0.
+struct NotAColour: copy {
+    line: usize,
+    column: usize,
+    byte: u8,
+}
+
+impl Eq for NotAColour = DeriveEq;
+
+impl Debug for NotAColour = DeriveDebug;
+
+impl Display for NotAColour {
+    fn fmt(&self) with Fmt {
+        (&f"line {self.line}, column {self.column}: '{char::from(self.byte)}' is neither a colour nor '?'").fmt()
+    }
+}
+
+fn barcodes(input: &[u8]) -> Result<Barcodes, NotAColour> with Alloc, Panic {
+    let colours: Buf<u8> = Buf::with_capacity(input.len());
+    let ends: Buf<usize> = Buf::new();
+    for code in lines(input) {
+        for column in 0..code.len() {
+            match code[column] {
+                b'r' | b'o' | b'y' | b'g' | b'b' | b'v' | b'?' => (),
+                byte => return Err(NotAColour { line: ends.len(), column, byte }),
+            }
+        }
+        colours.extend_from_bytes(code);
+        ends.push(colours.len())
+    }
+    Ok(Barcodes { colours, ends })
+}
+
+// Whether instructions `p` long can print `code`: in each class of positions equal mod `p`,
+// every known colour is the class's first one.
+fn fits(code: &[u8], p: usize) -> Bool with Panic requires 1 <= p {
+    for r in 0..p {
+        let seen = b'?';
+        let i = r;
+        while i < code.len() {
+            let c = code[i];
+            if c != b'?' { if seen == b'?' { seen = c } else if c != seen { return false } };
+            i += p
+        }
+    }
+    true
+}
+
+// The fewest instructions that print `code`: its shortest period, a `?` matching any colour.
+// Its own length always fits.
+fn shortest(code: &[u8]) -> usize with Panic {
+    for p in 1..code.len() { if fits(code, p) { return p } };
+    code.len()
+}
+
+fn part1(b: &Barcodes) -> usize with Panic {
+    let all = b.colours.as_bytes();
+    let start: usize = 0;
+    let total: usize = 0;
+    for end in &b.ends {
+        total += shortest(&all[start..*end]);
+        start = *end
+    }
+    total
+}
+
+// The barcodes joined, newlines dropped, are one barcode.
+fn part2(b: &Barcodes) -> usize with Panic {
+    shortest(b.colours.as_bytes())
+}
+
+fn main() -> ExitCode with Sys, Env, Alloc, Panic, Stdout, Stderr {
+    let b = with Blocking { input(&cwd().expect("cannot open the working directory"), 4) };
+    solve(4, b, barcodes, part1, part2)
+}
+
+#[test]
+fn example_barcodes() with Panic, Free {
+    assert_eq(shortest(b"rgbrgbrgbr"), 3);
+    assert_eq(shortest(b"?rv"), 2);
+    assert_eq(shortest(b"o??v???y"), 5);
+    assert_eq(shortest(b"??bg?v??"), 4);
+    assert_eq(shortest(b"??b?????"), 1);
+    assert_eq(shortest(b"???"), 1);
+}
+
+#[test]
+fn example_total() with Alloc, Panic {
+    let b = barcodes(b"rgbrgbrgbr\n?rv\no??v???y\n??bg?v??\n??b?????\n???\n").expect("barcodes");
+    assert_eq(part1(&b), 16);
+}
+
+#[test]
+fn example_joined() with Alloc, Panic {
+    let doc = b"rro??\n?g\n?g???\n??r?????\n??g?\n??\nyy?v?o\n???v\nb?g??\n?y??v?or\n????r?o\n??\n?????\n?r??v?r\n";
+    assert_eq(part2(&barcodes(doc).expect("barcodes")), 16);
+}
+
+#[test]
+fn rejects_other_bytes() with Alloc, Panic {
+    assert_eq(assert_err(barcodes(b"r?g\nrx\n")), NotAColour { line: 1, column: 1, byte: b'x' });
+}
+
+// `fits` by its definition: every two known colours whose positions are equal mod `p` agree.
+fn fits_by_pairs(code: &[u8], p: usize) -> Bool with Panic {
+    for i in 0..code.len() {
+        for j in i + 1..code.len() {
+            if (j - i) % p == 0 && code[i] != b'?' && code[j] != b'?' && code[i] != code[j] {
+                return false
+            }
+        }
+    }
+    true
+}
+
+// Every barcode of up to five bytes over `r`, `g` and `?`: two colours are enough to conflict,
+// and runs of `?` between them are what a check of neighbours alone would miss.
+#[test]
+fn fits_matches_pairs() with Alloc, Panic {
+    let letters = b"rg?";
+    let code: Buf<u8> = Buf::new();
+    let count: usize = 1;
+    for len in 1..6 {
+        count *= 3;
+        for n in 0..count {
+            code.clear();
+            let k = n;
+            for _ in 0..len {
+                code.push(letters[k % 3]);
+                k /= 3
+            }
+            for p in 1..len + 1 {
+                assert(
+                    fits(code.as_bytes(), p) == fits_by_pairs(code.as_bytes(), p),
+                    "fits disagrees",
+                )
+            }
+        }
+    }
+}
