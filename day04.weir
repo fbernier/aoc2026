@@ -132,14 +132,14 @@ fn fits_by_pairs(code: &[u8], p: usize) -> Bool with Panic {
     true
 }
 
-// Every barcode of up to five bytes over `r`, `g` and `?`: two colours are enough to conflict,
+// Every barcode of up to eight bytes over `r`, `g` and `?`: two colours are enough to conflict,
 // and runs of `?` between them are what a check of neighbours alone would miss.
 #[test]
 fn fits_matches_pairs() with Alloc, Panic {
     let letters = b"rg?";
     let code: Buf<u8> = Buf::new();
     let count: usize = 1;
-    for len in 1..6 {
+    for len in 1..9 {
         count *= 3;
         for n in 0..count {
             code.clear();

@@ -162,20 +162,23 @@ fn greedy(p: &[u8]) -> u64 with Panic {
     total
 }
 
-// Both depend only on which colours are present and how many instructions there are: every set
-// of colours, two of each.
+// Every program of up to five instructions, so the closed form is checked against the rule
+// itself, not against the argument that only the colours present and the length matter.
 #[test]
 fn part2_matches_greedy() with Alloc, Panic {
     let letters = b"roygbv";
     let p: Buf<u8> = Buf::new();
-    for set in 0..64 {
-        p.clear();
-        for c in 0..6 {
-            if set >> c & 1 == 1 {
-                p.push(letters[c]);
-                p.push(letters[c])
+    let count: usize = 1;
+    for len in 1..6 {
+        count *= 6;
+        for n in 0..count {
+            p.clear();
+            let k = n;
+            for _ in 0..len {
+                p.push(letters[k % 6]);
+                k /= 6
             }
+            assert_eq(part2(&program(p.as_bytes())), greedy(p.as_bytes()))
         }
-        assert_eq(part2(&program(p.as_bytes())), greedy(p.as_bytes()))
     }
 }

@@ -215,16 +215,20 @@ fn squares_by_corners(m: &Map, turn: Turn) -> u64 with Panic {
     n
 }
 
-// A map wider than a word, so lookups cross a word boundary, dense enough to hold many squares.
+// Maps wider than a word, so lookups cross word boundaries, and tall enough for tilted squares
+// whose side vectors reach dx + dy of 69.
 #[test]
 fn squares_matches_corners() with Alloc, Panic {
     let g = Xoshiro::seed(3);
-    let text: Buf<u8> = Buf::new();
-    for _ in 0..5 {
-        for _ in 0..66 { text.push(if g.next_u64() % 100 < 35 { b'#' } else { b'.' }) };
-        text.push(b'\n')
+    let sizes: [(usize, usize); 3] = [(66, 5), (130, 40), (200, 70)];
+    for size in &sizes {
+        let text: Buf<u8> = Buf::new();
+        for _ in 0..size.1 {
+            for _ in 0..size.0 { text.push(if g.next_u64() % 100 < 35 { b'#' } else { b'.' }) };
+            text.push(b'\n')
+        }
+        let m = parsed(text.as_bytes());
+        assert_eq(squares(&m, Aligned), squares_by_corners(&m, Aligned));
+        assert_eq(squares(&m, Any), squares_by_corners(&m, Any));
     }
-    let m = parsed(text.as_bytes());
-    assert_eq(squares(&m, Aligned), squares_by_corners(&m, Aligned));
-    assert_eq(squares(&m, Any), squares_by_corners(&m, Any));
 }

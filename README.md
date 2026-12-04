@@ -1,4 +1,5 @@
 # Advent of Code 2026 in Weir
+This is the LLM solved version
 
 A Weir package: one file per day, `dayNN.weir`, beside `aoc.weir`, which every day `use`s.
 `input(dir, day)` reads the file named by the first argument, else `input/dayNN.txt`, beneath
@@ -11,7 +12,7 @@ accepts any input answers `Result<T, Never>`. `ints` pulls every integer out of 
 weir run day01.weir                  # interpret, on input/day01.txt
 weir run day01.weir -- other.txt     # on another file
 weir build -O day01.weir -o day01 && ./day01   # native, for the slow days
-weir test                            # every day's #[test]s: the puzzles' examples
+weir test --native                   # every day's #[test]s, as native binaries
 weir fmt --write .
 ```
 
