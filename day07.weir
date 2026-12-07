@@ -1,0 +1,311 @@
+//! Day 7: Lava Flows. https://adventofcode.com/2026/day/7
+use std::buf::{Buf};
+use std::clone::{Clone, CopyClone, DeriveClone};
+use std::cmp::{DeriveEq, Eq, min};
+use std::debug::{Debug, DeriveDebug};
+use std::fs::{Blocking, cwd};
+use std::map::{HashMap};
+use std::string::{Display, Fmt};
+use std::test::{assert_eq, assert_err};
+use aoc::{input, solve};
+
+// A place, or the step from one place to another.
+struct Point: copy {
+    x: Int,
+    y: Int,
+}
+
+impl Clone for Point = CopyClone;
+
+impl Eq for Point = DeriveEq;
+
+impl Debug for Point = DeriveDebug;
+
+impl Display for Point {
+    fn fmt(&self) with Fmt {
+        (&f"{self.x},{self.y}").fmt()
+    }
+}
+
+impl Point {
+    const ZERO: Point = Point { x: 0, y: 0 };
+
+    fn times(self, s: Int) -> Point with Panic {
+        Point { x: self.x * s, y: self.y * s }
+    }
+
+    fn minus(self, o: Point) -> Point with Panic {
+        Point { x: self.x - o.x, y: self.y - o.y }
+    }
+
+    // This point divided by `d`, or `None` when that leaves a fraction.
+    fn over(self, d: Int) -> Option<Point> with Panic {
+        if self.x % d != 0 || self.y % d != 0 { return None };
+        Some(Point { x: self.x / d, y: self.y / d })
+    }
+}
+
+// `coef` times the place of location `loc`.
+struct Term: copy {
+    loc: usize,
+    coef: Int,
+}
+
+impl Clone for Term = CopyClone;
+
+impl Debug for Term = DeriveDebug;
+
+// The equation `Σ coef·loc + k = 0`, its terms ascending by location, none with coefficient 0.
+// Each instruction is one, and so is any sum of multiples of them.
+struct Form {
+    terms: Buf<Term>,
+    k: Point,
+}
+
+impl Clone for Form = DeriveClone;
+
+impl Debug for Form = DeriveDebug;
+
+impl Form {
+    // An instruction relates at most three locations.
+    fn new(k: Point) -> Form with Alloc {
+        Form { terms: Buf::with_capacity(3), k }
+    }
+
+    // This equation with `coef·loc` added on the left.
+    fn with(self, loc: usize, coef: Int) -> Form with Alloc, Panic {
+        let i: usize = 0;
+        while i < self.terms.len() && self.terms[i].loc < loc { i += 1 }
+        if i == self.terms.len() || self.terms[i].loc != loc {
+            self.terms.insert(i, Term { loc, coef })
+        } else if self.terms[i].coef == -coef {
+            self.terms.remove(i);
+        } else {
+            self.terms[i].coef += coef
+        };
+        self
+    }
+
+    // The location of term `i`, or `usize::MAX` past the last.
+    fn loc(&self, i: usize) -> usize with Panic {
+        if i < self.terms.len() { self.terms[i].loc } else { usize::MAX }
+    }
+
+    // `c·self - a·r`, divided by the greatest common divisor of its numbers to keep them small.
+    fn minus(&self, c: Int, r: &Form, a: Int) -> Form with Alloc, Panic {
+        let terms: Buf<Term> = Buf::with_capacity(self.terms.len() + r.terms.len());
+        let (i, j): (usize, usize) = (0, 0);
+        while i < self.terms.len() || j < r.terms.len() {
+            let (p, q) = (self.loc(i), r.loc(j));
+            let loc = min(p, q);
+            let coef = 0;
+            if p == loc {
+                coef += c * self.terms[i].coef;
+                i += 1
+            };
+            if q == loc {
+                coef -= a * r.terms[j].coef;
+                j += 1
+            };
+            if coef != 0 { terms.push(Term { loc, coef }) }
+        }
+        let f = Form { terms, k: self.k.times(c).minus(r.k.times(a)) };
+        let g = f.divisor();
+        if 1 < g {
+            for t in &mut f.terms { t.coef /= g }
+            f.k = Point { x: f.k.x / g, y: f.k.y / g }
+        };
+        f
+    }
+
+    // The greatest common divisor of this form's numbers. Most forms keep a coefficient of ±1,
+    // so the search stops there before dividing the larger `k`.
+    fn divisor(&self) -> Int with Panic {
+        let g = 0;
+        for t in &self.terms {
+            g = gcd(g, t.coef);
+            if g == 1 { return 1 }
+        }
+        gcd(gcd(g, self.k.x), self.k.y)
+    }
+}
+
+fn gcd(a: Int, b: Int) -> Int with Panic {
+    let (a, b) = (a.abs(), b.abs());
+    while b != 0 {
+        let r = a % b;
+        a = b;
+        b = r
+    }
+    a
+}
+
+// `f` with every location from its term `from` on that has a row eliminated by that row,
+// ascending: a row's other locations all come after its own, so none comes back.
+fn reduce(f: Form, rows: &Buf<Option<Form>>, from: usize) -> Form with Alloc, Panic {
+    let i = from;
+    while i < f.terms.len() {
+        let t = f.terms[i];
+        match &rows[t.loc] {
+            Some(r) => f = f.minus(r.terms[0].coef, r, t.coef),
+            None => i += 1,
+        }
+    }
+    f
+}
+
+// The instructions as equations over the locations they name, in echelon form: `rows[x]`, when
+// some, has `x` as its first location, and no other row has that first location.
+struct Map {
+    ids: HashMap<u64, usize>,
+    rows: Buf<Option<Form>>,
+}
+
+impl Debug for Map = DeriveDebug;
+
+impl Map {
+    // The ID of location `name`, the next free one if it is new.
+    fn id(&mut self, name: &[u8]) -> Option<usize> with Alloc {
+        let next = self.ids.len();
+        let x = *self.ids.get_or_insert(key(name)?, next);
+        if x == self.rows.len() { self.rows.push(None) };
+        Some(x)
+    }
+
+    // Where the instructions put location `name`: `None` when they leave it free to move, or
+    // pin it between whole coordinates.
+    fn find(&self, name: &[u8]) -> Option<Point> with Alloc, Panic {
+        let x = *self.ids.get(&key(name)?)?;
+        let Some(row) = &self.rows[x] else { return None };
+        let f = reduce(row.clone(), &self.rows, 1);
+        if f.terms.len() != 1 { return None };
+        Point::ZERO.minus(f.k).over(f.terms[0].coef)
+    }
+}
+
+// Why instructions place nothing; lines count from 0.
+enum BadInstructions: copy {
+    NotAnInstruction(usize),
+    // A line that cannot hold beside the lines before it.
+    Contradicts(usize),
+}
+
+impl Eq for BadInstructions = DeriveEq;
+
+impl Debug for BadInstructions = DeriveDebug;
+
+impl Display for BadInstructions {
+    fn fmt(&self) with Fmt {
+        match *self {
+            NotAnInstruction(line) => (&f"line {line} is no location instruction").fmt(),
+            Contradicts(line) => (&f"line {line} contradicts the lines before it").fmt(),
+        }
+    }
+}
+
+// A name of one to twelve capital letters as a number, five bits a letter.
+fn key(name: &[u8]) -> Option<u64> {
+    if name.len() == 0 || 12 < name.len() { return None };
+    let k: u64 = 0;
+    for i in 0..name.len() {
+        let c = name[i];
+        if c < b'A' || b'Z' < c { return None };
+        k = k << 5 | u64::from(c -% b'@')
+    }
+    Some(k)
+}
+
+// `x,y`, each with an optional sign.
+fn point(b: &[u8]) -> Option<Point> {
+    let (x, y) = b.split_once(b',')?;
+    Some(Point { x: x.parse_int().ok()?, y: y.parse_int().ok()? })
+}
+
+// The equation a line states.
+fn equation(m: &mut Map, line: &[u8]) -> Option<Form> with Alloc, Panic {
+    let (name, how) = line.split_once_str(b" is ")?;
+    let n = m.id(name)?;
+    if let Some(p) = how.strip_prefix(b"at ") {
+        return Some(Form::new(Point::ZERO.minus(point(p)?)).with(n, 1))
+    };
+    if let Some(ab) = how.strip_prefix(b"between ") {
+        let (a, b) = ab.split_once_str(b" and ")?;
+        return Some(Form::new(Point::ZERO).with(n, 2).with(m.id(a)?, -1).with(m.id(b)?, -1))
+    };
+    let (d, from) = how.split_once_str(b" from ")?;
+    Some(Form::new(Point::ZERO.minus(point(d)?)).with(n, 1).with(m.id(from)?, -1))
+}
+
+fn map(input: &[u8]) -> Result<Map, BadInstructions> with Alloc, Panic {
+    let m = Map { ids: HashMap::new(), rows: Buf::new() };
+    let line: usize = 0;
+    for text in input.lines() {
+        let f = equation(&mut m, text).ok_or(NotAnInstruction(line))?;
+        let f = reduce(f, &m.rows, 0);
+        if f.terms.is_empty() {
+            if f.k != Point::ZERO { return Err(Contradicts(line)) }
+        } else {
+            let x = f.terms[0].loc;
+            m.rows[x] = Some(f)
+        };
+        line += 1
+    }
+    Ok(m)
+}
+
+fn part1(m: &Map) -> Point with Alloc, Panic {
+    m.find(b"SHOVEL").expect("the instructions place no SHOVEL")
+}
+
+fn part2(m: &Map) -> Point with Alloc, Panic {
+    m.find(b"X").expect("the instructions place no X")
+}
+
+fn main() -> ExitCode with Sys, Env, Alloc, Panic, Stdout, Stderr {
+    let b = with Blocking { input(&cwd().expect("cannot open the working directory"), 7) };
+    solve(7, b, map, part1, part2)
+}
+
+const EXAMPLE: &[u8] = b"A is at 10606,13707\nB is +17,-161 from A\nC is -91,+60 from D\nE is at 10379,13888\nG is +0,-0 from H\nSHOVEL is between F and C\nF is at 9960,13817\nD is between E and B\n";
+
+#[test]
+fn example_shovel() with Alloc, Panic {
+    let m = map(EXAMPLE).expect("a map");
+    assert_eq(part1(&m), Point { x: 10185, y: 13797 });
+    assert_eq(m.find(b"D"), Some(Point { x: 10501, y: 13717 }));
+    assert_eq(m.find(b"G"), None);
+}
+
+// Two spans with one middle and one end in common end at one place, wherever the middle is.
+#[test]
+fn places_by_two_spans() with Alloc, Panic {
+    let doc = b"W is between C and X\nT is -3,+4 from P\nW is between C and T\nP is at 5,5\n";
+    let m = map(doc).expect("a map");
+    assert_eq(part2(&m), Point { x: 2, y: 9 });
+    assert_eq(m.find(b"W"), None);
+}
+
+// A step and a span run backwards, from the place they lead to.
+#[test]
+fn places_backwards() with Alloc, Panic {
+    let doc = b"M is between Q and X\nM is at 4,-2\nQ is 3,-5 from P\nQ is at 10,1\n";
+    let m = map(doc).expect("a map");
+    assert_eq(part2(&m), Point { x: -2, y: -5 });
+    assert_eq(m.find(b"P"), Some(Point { x: 7, y: 6 }));
+}
+
+// A middle between whole coordinates is no answer, but it can lead to one.
+#[test]
+fn halfway_between_whole_coordinates() with Alloc, Panic {
+    let doc = b"A is at 0,0\nB is at 1,1\nC is between A and B\nF is +1,+1 from C\nD is between C and F\n";
+    let m = map(doc).expect("a map");
+    assert_eq(m.find(b"C"), None);
+    assert_eq(m.find(b"D"), Some(Point { x: 1, y: 1 }));
+}
+
+#[test]
+fn rejects_bad_instructions() with Alloc, Panic {
+    assert_eq(assert_err(map(b"A is at 1,2\nB is near A\n")), NotAnInstruction(1));
+    assert_eq(assert_err(map(b"a is at 1,2\n")), NotAnInstruction(0));
+    assert_eq(assert_err(map(b"A is at 1,2\nB is +1,+0 from A\nB is at 1,2\n")), Contradicts(2));
+}
