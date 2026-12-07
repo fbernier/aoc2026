@@ -3,3 +3,5 @@
 # Native builds: weir build -O dayNN.weir -o dayNN
 /day[0-9][0-9]
 /.session
+# Cargo build output of the Rust versions.
+/rust/target/

@@ -1,0 +1,10 @@
+[package]
+name = "aoc2026"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[profile.release]
+# Weir's `+`, `-` and `*` trap on overflow; match it so both languages do the same work.
+overflow-checks = true
+codegen-units = 1

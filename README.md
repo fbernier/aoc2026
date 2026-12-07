@@ -28,3 +28,15 @@ adventofcode.com (DevTools → Application → Cookies) into `.session` once, th
 ```
 
 `input/` and `.session` are not committed.
+
+## Rust
+
+`rust/` is a Cargo package with the same days in std-only Rust (`src/bin/dayNN.rs`, sharing
+`src/lib.rs` as the Weir days share `aoc.weir`), for comparison; COMPARISON.md has the numbers
+and the differences, and `./compare.sh` measures them again.
+
+```sh
+cargo run --release --manifest-path rust/Cargo.toml --bin day07   # from the repository root
+cargo test --release --manifest-path rust/Cargo.toml
+./compare.sh                                                      # both languages, every day
+```
