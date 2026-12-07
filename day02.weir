@@ -72,6 +72,8 @@ struct NotAColour: copy {
     byte: u8,
 }
 
+impl Debug for NotAColour = DeriveDebug;
+
 impl Display for NotAColour {
     fn fmt(&self) with Fmt {
         (&f"not a waypoint colour: '{char::from(self.byte)}' at {self.at}").fmt()
