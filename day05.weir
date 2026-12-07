@@ -1,0 +1,223 @@
+//! Day 5: Rhythmic Factory. https://adventofcode.com/2026/day/5
+use std::buf::{Buf};
+use std::bytes::{decimal_tail, parse_u64, split, split_once_str, strip_prefix, trim};
+use std::cmp::{DeriveEq, Eq};
+use std::debug::{Debug, DeriveDebug};
+use std::fs::{Blocking, cwd};
+use std::set::{HashSet};
+use std::string::{Display, Fmt};
+use std::test::{assert_eq, assert_err};
+use aoc::{input, solve};
+
+// A button of the fancy microwave.
+enum Button: copy {
+    // Appends the number's digits; on a display of 0, shows the number instead.
+    Append(u64),
+    Times(u64),
+    // Divides, rounding down; never by 0.
+    Over(u64),
+    // Replaces every occurrence of the first number's digits with the second's, left to right.
+    Replace(u64, u64),
+    // Shows the digits of the octal representation, read as decimal.
+    Oct,
+    // Drops the last digit.
+    Backspace,
+}
+
+impl Debug for Button = DeriveDebug;
+
+// The decimal digits of `v`: `d[k..]` for the `k` returned.
+fn digits(d: &mut [u8; 21], v: u64) -> usize ensures result <= 21 {
+    decimal_tail(d, false, v)
+}
+
+impl Button {
+    // What the display shows after this button is pressed on `v`, or `None` when that would not
+    // fit a `u64`.
+    fn press(self, v: u64) -> Option<u64> with Panic {
+        match self {
+            Append(a) => if v == 0 { Some(a) } else { append(v, a) },
+            Times(a) => v.checked_mul(a),
+            Over(a) => if a == 0 { None } else { Some(v / a) },
+            Replace(a, b) => replace(v, a, b),
+            Oct => oct(v),
+            Backspace => Some(v / 10),
+        }
+    }
+}
+
+// `v`'s digits followed by `a`'s.
+fn append(v: u64, a: u64) -> Option<u64> with Panic {
+    let d = [0u8; 21];
+    let k = digits(&mut d, a);
+    let r = v;
+    for i in k..21 { r = r.checked_mul(10)?.checked_add(u64::from(d[i] - b'0'))? };
+    Some(r)
+}
+
+// `v`'s digits with every occurrence of `a`'s replaced by `b`'s, scanning left to right.
+fn replace(v: u64, a: u64, b: u64) -> Option<u64> with Panic {
+    let dv = [0u8; 21];
+    let da = [0u8; 21];
+    let db = [0u8; 21];
+    let kv = digits(&mut dv, v);
+    let ka = digits(&mut da, a);
+    let kb = digits(&mut db, b);
+    let from = &da[ka..];
+    let r: u64 = 0;
+    let i = kv;
+    while i < 21 {
+        let rest = &dv[i..];
+        if let Some(_) = strip_prefix(rest, from) {
+            for j in kb..21 { r = r.checked_mul(10)?.checked_add(u64::from(db[j] - b'0'))? };
+            i += from.len()
+        } else {
+            r = r.checked_mul(10)?.checked_add(u64::from(dv[i] - b'0'))?;
+            i += 1
+        }
+    };
+    Some(r)
+}
+
+// `v`'s octal digits, read as a decimal number.
+fn oct(v: u64) -> Option<u64> {
+    let r: u64 = 0;
+    let place: u64 = 1;
+    let rest = v;
+    while rest > 0 {
+        r = r.checked_add((rest % 8).checked_mul(place)?)?;
+        rest /= 8;
+        if rest > 0 { place = place.checked_mul(10)? }
+    };
+    Some(r)
+}
+
+// A word of the input that names no button, numbered from 0.
+struct BadButton: copy {
+    at: usize,
+}
+
+impl Eq for BadButton = DeriveEq;
+
+impl Debug for BadButton = DeriveDebug;
+
+impl Display for BadButton {
+    fn fmt(&self) with Fmt {
+        (&f"button {self.at} is not one the microwave has").fmt()
+    }
+}
+
+// The button a bracketed word such as `[*7]`, `[1->9]` or `[oct]` names.
+fn button(word: &[u8]) -> Option<Button> {
+    let inner = strip_prefix(word, b"[")?;
+    let n = inner.len();
+    if n == 0 || inner[n - 1] != b']' { return None };
+    let inner = &inner[..n - 1];
+    if inner == b"oct" { return Some(Oct) };
+    if inner == b"bksp" { return Some(Backspace) };
+    if let Some(a) = strip_prefix(inner, b"*") { return Some(Times(parse_u64(a).ok()?)) };
+    if let Some(a) = strip_prefix(inner, b"/") {
+        let d = parse_u64(a).ok()?;
+        return if d == 0 { None } else { Some(Over(d)) }
+    };
+    if let Some((a, b)) = split_once_str(inner, b"->") {
+        return Some(Replace(parse_u64(a).ok()?, parse_u64(b).ok()?))
+    };
+    Some(Append(parse_u64(inner).ok()?))
+}
+
+fn buttons(input: &[u8]) -> Result<Buf<Button>, BadButton> with Alloc {
+    let out: Buf<Button> = Buf::new();
+    for word in split(trim(input), b' ') {
+        let Some(b) = button(word) else { return Err(BadButton { at: out.len() }) };
+        out.push(b)
+    };
+    Ok(out)
+}
+
+// Every value the display shows after at most `presses` presses from 0. A value first seen after
+// `n` presses is pressed on from there, which reaches everything a later sighting would.
+fn reachable(buttons: &Buf<Button>, presses: usize) -> HashSet<u64> with Alloc, Panic {
+    let seen: HashSet<u64> = HashSet::new();
+    seen.insert(0);
+    let frontier: Buf<u64> = Buf::new();
+    frontier.push(0);
+    for _ in 0..presses {
+        let next: Buf<u64> = Buf::new();
+        for v in &frontier {
+            for b in buttons {
+                let w = b.press(*v).expect("a value outgrew u64");
+                if seen.insert(w) { next.push(w) }
+            }
+        };
+        frontier = next
+    };
+    seen
+}
+
+fn part1(buttons: &Buf<Button>) -> u64 with Alloc, Panic {
+    let total: u64 = 0;
+    for v in reachable(buttons, 3).iter() { total += *v };
+    total
+}
+
+// The most the four-digit display can show.
+const MAX_SHOWN: u64 = 9999;
+
+// Every value reachable by any number of presses, where a press that would need a fifth digit
+// does nothing: a search over the display's 10,000 states, each pressed on once.
+fn part2(buttons: &Buf<Button>) -> u64 with Alloc, Panic {
+    let seen = [false; 10000];
+    seen[0] = true;
+    let todo: Buf<u64> = Buf::new();
+    todo.push(0);
+    let total: u64 = 0;
+    while let Some(v) = todo.pop() {
+        total += v;
+        for b in buttons {
+            let Some(w) = b.press(v) else { continue };
+            if w > MAX_SHOWN { continue };
+            let i = w.wrap::<usize>();
+            if !seen[i] {
+                seen[i] = true;
+                todo.push(w)
+            }
+        }
+    };
+    total
+}
+
+fn main() -> ExitCode with Sys, Env, Alloc, Panic, Stdout, Stderr {
+    let b = with Blocking { input(&cwd().expect("cannot open the working directory"), 5) };
+    solve(5, b, buttons, part1, part2)
+}
+
+const EXAMPLE: &[u8] = b"[9] [*9] [/2] [1->9] [oct] [bksp]\n";
+
+#[test]
+fn example_buttons_press() with Panic, Free {
+    assert_eq(Append(3).press(0), Some(3));
+    assert_eq(Append(3).press(3), Some(33));
+    assert_eq(Times(11).press(123), Some(1353));
+    assert_eq(Over(7).press(118), Some(16));
+    assert_eq(Replace(1, 8).press(101), Some(808));
+    assert_eq(Replace(0, 8).press(0), Some(8));
+    assert_eq(Oct.press(123), Some(173));
+    assert_eq(Oct.press(173), Some(255));
+    assert_eq(Backspace.press(26), Some(2));
+    assert_eq(Backspace.press(2), Some(0));
+    assert_eq(Backspace.press(0), Some(0));
+}
+
+#[test]
+fn example_sums() with Alloc, Panic {
+    let b = buttons(EXAMPLE).expect("buttons");
+    assert_eq(part1(&b), 4268);
+    assert_eq(part2(&b), 35332647);
+}
+
+#[test]
+fn rejects_unknown_buttons() with Alloc, Panic {
+    assert_eq(assert_err(buttons(b"[9] [sqrt]")), BadButton { at: 1 });
+    assert_eq(assert_err(buttons(b"[9] [/0]")), BadButton { at: 1 });
+}
