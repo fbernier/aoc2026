@@ -1,0 +1,311 @@
+//! Day 6: Obscured Airfield. https://adventofcode.com/2026/day/6
+use std::buf::{Buf};
+use std::bytes::{is_ascii_digit, lines};
+use std::clone::{Clone, CopyClone};
+use std::cmp::{DeriveEq, Eq, max};
+use std::debug::{Debug, DeriveDebug};
+use std::fs::{Blocking, cwd};
+use std::string::{Display, Fmt};
+use std::test::{assert_eq, assert_err};
+use aoc::{input, solve};
+
+// A light as the manual wires it: the IDs of its neighbours are `to[..n]`, at most the four a
+// grid gives it, and `placed` says whether the unfolding has laid it down.
+struct Light: copy {
+    to: [u16; 4],
+    n: u8,
+    placed: Bool,
+}
+
+impl Clone for Light = CopyClone;
+
+impl Light {
+    // What stands at an ID the manual never names.
+    const NONE: Light = Light { to: [0; 4], n: 0, placed: false };
+
+    // Wires this light to light `id`, unless it has four wires already.
+    fn wire(&mut self, id: u16) -> Option<Unit> with Panic {
+        if 4 <= self.n { return None };
+        self.to[usize::from(self.n)] = id;
+        self.n += 1;
+        Some(())
+    }
+
+    // Whether a wire runs from this light to light `id`.
+    fn wired(&self, id: u16) -> Bool with Panic {
+        for k in 0..usize::from(self.n) { if self.to[k] == id { return true } };
+        false
+    }
+}
+
+// A column and a row, or the step from one such place to another.
+struct Point: copy {
+    x: Int,
+    y: Int,
+}
+
+impl Eq for Point = DeriveEq;
+
+impl Debug for Point = DeriveDebug;
+
+impl Display for Point {
+    fn fmt(&self) with Fmt {
+        (&f"{self.x},{self.y}").fmt()
+    }
+}
+
+impl Point {
+    fn plus(self, o: Point) -> Point with Panic {
+        Point { x: self.x + o.x, y: self.y + o.y }
+    }
+
+    fn minus(self, o: Point) -> Point with Panic {
+        Point { x: self.x - o.x, y: self.y - o.y }
+    }
+}
+
+// The lights unfolded: column `x` of row `y` holds light `ids[y * side + x]`. Every light is
+// there once, wired to the lights beside, above and below it and to no other, and `side` is
+// odd, so the grid has a middle.
+struct Grid {
+    side: usize,
+    ids: Buf<u16>,
+}
+
+impl Debug for Grid = DeriveDebug;
+
+impl Grid {
+    // The column and row of light `id`.
+    fn find(&self, id: u16) -> Option<Point> with Panic {
+        let is = |v: &u16| *v == id;
+        let i = self.ids.position(is)?;
+        Some(Point { x: (i % self.side).wrap::<Int>(), y: (i / self.side).wrap::<Int>() })
+    }
+}
+
+// Why a manual unfolds into no grid; lines count from 0.
+enum BadManual: copy {
+    // A line that is not a light's ID, a dash and the IDs of the lights it is wired to.
+    NotWires(usize),
+    // Wires that form no square grid with a middle.
+    NotASquare,
+}
+
+impl Eq for BadManual = DeriveEq;
+
+impl Debug for BadManual = DeriveDebug;
+
+impl Display for BadManual {
+    fn fmt(&self) with Fmt {
+        match *self {
+            NotWires(line) => (&f"line {line} is not a light, a dash and the lights wired to it").fmt(),
+            NotASquare => "the wires form no square grid with a middle".fmt(),
+        }
+    }
+}
+
+// The ID written at `line[at..]`, and the index past its digits.
+fn id(line: &[u8], at: usize) -> Option<(u16, usize)> with Panic {
+    let n: u16 = 0;
+    let end = at;
+    while end < line.len() && is_ascii_digit(line[end]) {
+        n = n.checked_mul(10)?.checked_add(u16::from(line[end] - b'0'))?;
+        end += 1
+    }
+    if at < end { Some((n, end)) } else { None }
+}
+
+// Wires lights `a` and `b` to each other in the table of lights by ID, grown to hold both.
+fn connect(lights: &mut Buf<Light>, a: u16, b: u16) -> Option<Unit> with Alloc, Panic {
+    let top = usize::from(max(a, b));
+    if lights.len() <= top { lights.resize(top + 1, Light::NONE) };
+    lights[usize::from(a)].wire(b)?;
+    lights[usize::from(b)].wire(a)
+}
+
+// The light wired to light `from` that is not placed yet and has at most `most` wires.
+fn onward(lights: &Buf<Light>, from: usize, most: u8) -> Option<usize> with Panic {
+    let l = lights[from];
+    for k in 0..usize::from(l.n) {
+        let v = usize::from(l.to[k]);
+        if !lights[v].placed && lights[v].n <= most { return Some(v) }
+    }
+    None
+}
+
+// Lays the lights down row by row from a corner, a light with two wires, or answers `None` when
+// the wires are not those of a square grid with a middle.
+fn unfold(lights: Buf<Light>) -> Option<Grid> with Alloc, Panic {
+    let ends: usize = lights.iter().map(|l| usize::from(l.n)).sum();
+    let corner = |l: &Light| l.n == 2;
+    let ids: Buf<u16> = Buf::new();
+    // The top row runs along the rim, whose lights have fewer than four wires, to the next
+    // corner.
+    let v = lights.position(corner)?;
+    loop {
+        lights[v].placed = true;
+        ids.push(v.wrap::<u16>());
+        if 1 < ids.len() && lights[v].n == 2 { break };
+        v = onward(&lights, v, 3)?
+    }
+    let side = ids.len();
+    // The `side` rows and `side` columns of a grid hold `side - 1` wires each, of two ends. With
+    // that many ends in all, each light below found along a wire and tested for one to the light
+    // on its left, no wire lies elsewhere.
+    if side % 2 == 0 || ends != 4 * side * (side - 1) { return None };
+    ids.reserve(side * side - side);
+    // Below a light is the one light wired to it that is not placed: those above it and beside
+    // it are.
+    for i in side..side * side {
+        let v = onward(&lights, usize::from(ids[i - side]), 4)?;
+        if i % side != 0 && !lights[v].wired(ids[i - 1]) { return None };
+        lights[v].placed = true;
+        ids.push(v.wrap::<u16>())
+    }
+    Some(Grid { side, ids })
+}
+
+fn grid(input: &[u8]) -> Result<Grid, BadManual> with Alloc, Panic {
+    let lights: Buf<Light> = Buf::new();
+    let number: usize = 0;
+    // A line is read byte by byte: `split_once` and `split` load a 64-byte block for each field,
+    // and on fields this short the day took 1.5 times the cycles with them.
+    for line in lines(input) {
+        let bad = NotWires(number);
+        let (a, at) = id(line, 0).ok_or(bad)?;
+        if at == line.len() || line[at] != b'-' { return Err(bad) };
+        loop {
+            let (b, end) = id(line, at + 1).ok_or(bad)?;
+            connect(&mut lights, a, b).ok_or(NotASquare)?;
+            if end == line.len() { break };
+            if line[end] != b',' { return Err(bad) };
+            at = end
+        }
+        number += 1
+    }
+    unfold(lights).ok_or(NotASquare)
+}
+
+// The light in the middle of the grid.
+fn part1(g: &Grid) -> u16 with Panic {
+    g.ids[g.ids.len() / 2]
+}
+
+// A way to lay the grid down: where a step along a row and a step down a column lead.
+struct Turn: copy {
+    across: Point,
+    down: Point,
+}
+
+impl Turn {
+    // Where the step `d` of the grid leads.
+    fn of(self, d: Point) -> Point with Panic {
+        Point {
+            x: d.x * self.across.x + d.y * self.down.x,
+            y: d.x * self.across.y + d.y * self.down.y,
+        }
+    }
+}
+
+// The four quarter turns, then the four of the grid flipped.
+const TURNS: [Turn; 8] = [
+    Turn { across: Point { x: 1, y: 0 }, down: Point { x: 0, y: 1 } },
+    Turn { across: Point { x: 0, y: 1 }, down: Point { x: -1, y: 0 } },
+    Turn { across: Point { x: -1, y: 0 }, down: Point { x: 0, y: -1 } },
+    Turn { across: Point { x: 0, y: -1 }, down: Point { x: 1, y: 0 } },
+    Turn { across: Point { x: -1, y: 0 }, down: Point { x: 0, y: 1 } },
+    Turn { across: Point { x: 0, y: 1 }, down: Point { x: 1, y: 0 } },
+    Turn { across: Point { x: 1, y: 0 }, down: Point { x: 0, y: -1 } },
+    Turn { across: Point { x: 0, y: -1 }, down: Point { x: -1, y: 0 } },
+];
+
+// Where light `id` lies once lights 1, 2 and 3 lie at `pins`: nowhere when the grid lacks one
+// of the four, or when no turn or flip of it puts the three there.
+fn locate(g: &Grid, pins: &[Point; 3], id: u16) -> Option<Point> with Panic {
+    let from = g.find(1)?;
+    let to2 = g.find(2)?.minus(from);
+    let to3 = g.find(3)?.minus(from);
+    let to = g.find(id)?.minus(from);
+    for t in &TURNS {
+        if t.of(to2) == pins[1].minus(pins[0]) && t.of(to3) == pins[2].minus(pins[0]) {
+            return Some(pins[0].plus(t.of(to)))
+        }
+    }
+    None
+}
+
+// Where the lighting system's method puts lights 1, 2 and 3.
+const PINS: [Point; 3] = [Point { x: 47, y: 30 }, Point { x: 29, y: 59 }, Point { x: 56, y: 35 }];
+
+// Where light 2026 lies in the grid correctly oriented.
+fn part2(g: &Grid) -> Point with Panic {
+    locate(g, &PINS, 2026).expect("lights 1, 2, 3 and 2026 fit their coordinates under no turn")
+}
+
+fn main() -> ExitCode with Sys, Env, Alloc, Panic, Stdout, Stderr {
+    let b = with Blocking { input(&cwd().expect("cannot open the working directory"), 6) };
+    solve(6, b, grid, part1, part2)
+}
+
+const EXAMPLE: &[u8] = b"7-8\n6-9,8\n1-4,6\n5-7,6,2\n9-2,4\n3-1\n8-3\n";
+
+#[test]
+fn example_middle() with Alloc, Panic {
+    assert_eq(part1(&grid(EXAMPLE).expect("a grid")), 6);
+}
+
+#[test]
+fn example_oriented() with Alloc, Panic {
+    let g = grid(EXAMPLE).expect("a grid");
+    let pins = [Point { x: 11, y: 20 }, Point { x: 10, y: 22 }, Point { x: 12, y: 20 }];
+    assert_eq(locate(&g, &pins, 7), Some(Point { x: 12, y: 22 }));
+}
+
+// The example as the puzzle draws it.
+const DRAWN: [[u16; 3]; 3] = [[4, 9, 2], [1, 6, 5], [3, 8, 7]];
+
+// The drawing laid down every way there is, a way being two unit steps at a right angle, for
+// its rows and its columns: pinned by where lights 1, 2 and 3 fall, every light is found where
+// that way puts it.
+#[test]
+fn finds_every_orientation() with Alloc, Panic {
+    let g = grid(EXAMPLE).expect("a grid");
+    let units = [
+        Point { x: 1, y: 0 },
+        Point { x: 0, y: 1 },
+        Point { x: -1, y: 0 },
+        Point { x: 0, y: -1 },
+    ];
+    let ways = 0;
+    for across in &units {
+        for down in &units {
+            if across.x * down.x + across.y * down.y != 0 { continue };
+            ways += 1;
+            let at = [Point { x: 0, y: 0 }; 10];
+            for y in 0..3 {
+                for x in 0..3 {
+                    let (c, r) = (x.wrap::<Int>(), y.wrap::<Int>());
+                    at[usize::from(DRAWN[y][x])] = Point {
+                        x: 40 + c * across.x + r * down.x,
+                        y: 70 + c * across.y + r * down.y,
+                    }
+                }
+            }
+            let pins = [at[1], at[2], at[3]];
+            for id in 1..10 { assert_eq(locate(&g, &pins, id), Some(at[usize::from(id)])) }
+        }
+    }
+    assert_eq(ways, 8);
+}
+
+#[test]
+fn rejects_bad_manuals() with Alloc, Panic {
+    assert_eq(assert_err(grid(b"7-8\n6_9\n")), NotWires(1));
+    assert_eq(assert_err(grid(b"7-8\n6-9,x\n")), NotWires(1));
+    // Two by two: a square with no middle.
+    assert_eq(assert_err(grid(b"1-2,3\n4-2,3\n")), NotASquare);
+    assert_eq(assert_err(grid(b"1-2,3,4,5,6\n")), NotASquare);
+    // The example, the wire between lights 6 and 8 cut, then moved to lights 4 and 8.
+    assert_eq(assert_err(grid(b"7-8\n6-9\n1-4,6\n5-7,6,2\n9-2,4\n3-1\n8-3\n")), NotASquare);
+    assert_eq(assert_err(grid(b"7-8\n6-9\n1-4,6\n5-7,6,2\n9-2,4\n3-1\n8-3,4\n")), NotASquare);
+}
