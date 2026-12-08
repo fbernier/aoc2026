@@ -1,0 +1,148 @@
+//! Day 8: Word Pass. https://adventofcode.com/2026/day/8
+use std::buf::{Buf};
+use std::bytes::{is_ascii_alphabetic};
+use std::cmp::{DeriveEq, Eq, min};
+use std::debug::{Debug, DeriveDebug};
+use std::fs::{Blocking, cwd};
+use std::string::{Display, Fmt, String};
+use std::test::{assert_eq, assert_err};
+use aoc::{input, solve};
+
+// What the new protocol adds to the password's start.
+const LATER: u64 = 100000000000000;
+
+// The seed, and where the password lies in the string grown from it: `len` letters from letter
+// `start`, counting from 0.
+struct Pass {
+    seed: Buf<u8>,
+    start: u64,
+    len: usize,
+}
+
+impl Debug for Pass = DeriveDebug;
+
+// Why an input is no pass.
+enum BadPass: copy {
+    // Not the lines `Seed: …`, `Password start: …` and `Password length: …`, the seed letters.
+    Unreadable,
+    // A seed of fewer than two letters, which step 2 would copy past the end of.
+    ShortSeed,
+    // A start of 0, where letters count from 1.
+    NoLetterZero,
+}
+
+impl Eq for BadPass = DeriveEq;
+
+impl Debug for BadPass = DeriveDebug;
+
+impl Display for BadPass {
+    fn fmt(&self) with Fmt {
+        match *self {
+            Unreadable => "no seed of letters, password start and length".fmt(),
+            ShortSeed => "a seed needs two letters to grow from".fmt(),
+            NoLetterZero => "letters count from 1".fmt(),
+        }
+    }
+}
+
+// The seed, start and length an input states.
+fn fields(input: &[u8]) -> Option<(&[u8], u64, usize)> {
+    let (seed, rest) = input.split_once(b'\n')?;
+    let (start, len) = rest.split_once(b'\n')?;
+    let seed = seed.strip_prefix(b"Seed: ")?;
+    let start = start.strip_prefix(b"Password start: ")?.parse_u64().ok()?;
+    let len = len.trim_end().strip_prefix(b"Password length: ")?.parse_usize().ok()?;
+    Some((seed, start, len))
+}
+
+fn pass(input: &[u8]) -> Result<Pass, BadPass> with Alloc {
+    let Some((seed, start, len)) = fields(input) else { return Err(Unreadable) };
+    for i in 0..seed.len() { if !is_ascii_alphabetic(seed[i]) { return Err(Unreadable) } }
+    if seed.len() < 2 { return Err(ShortSeed) };
+    if start == 0 { return Err(NoLetterZero) };
+    Ok(Pass { seed: seed.to_buf(), start: start - 1, len })
+}
+
+// Writes letters `p..p + out.len()` of the string grown from `seed` to `out`, the last first when
+// `rev`. Step `n` appends the `n` letters from letter `n - 1` reversed, so its copy starts
+// `n(n - 1)/2` letters past the seed, and every letter past the seed repeats an earlier one: a
+// run of letters within one step's copy is an earlier run backwards.
+fn fill(seed: &[u8], p: u64, out: &mut [u8], rev: Bool) with Panic {
+    let grown = u64::from(seed.len());
+    let done: usize = 0;
+    while done < out.len() {
+        let at = p + u64::from(done);
+        let left = out.len() - done;
+        if at < grown {
+            let s = at.wrap::<usize>();
+            let m = min(left, seed.len() - s);
+            for i in 0..m {
+                let j = if rev { left - 1 - i } else { done + i };
+                out[j] = seed[s + i]
+            }
+            done += m
+        } else {
+            // Letter `at` is letter `k` of step `n`'s copy.
+            let q = at - grown;
+            let n = ((8 * q + 1).isqrt() + 1) / 2;
+            let k = q - n * (n - 1) / 2;
+            let m = min(u64::from(left), n - k).wrap::<usize>();
+            let lo = if rev { left - m } else { done };
+            fill(seed, 2 * n - 1 - k - u64::from(m), &mut out[lo..lo + m], !rev);
+            done += m
+        }
+    }
+}
+
+// The `t.len` letters from letter `start` of the string grown from `t`'s seed.
+fn password(t: &Pass, start: u64) -> String with Alloc, Panic {
+    let out: Buf<u8> = Buf::new();
+    fill(&t.seed[..], start, out.extend_zeroed(t.len), false);
+    String::from_utf8(out).expect("a seed of letters grows letters")
+}
+
+fn part1(t: &Pass) -> String with Alloc, Panic {
+    password(t, t.start)
+}
+
+fn part2(t: &Pass) -> String with Alloc, Panic {
+    password(t, t.start + LATER)
+}
+
+fn main() -> ExitCode with Sys, Env, Alloc, Panic, Stdout, Stderr {
+    let b = with Blocking { input(&cwd().expect("cannot open the working directory"), 8) };
+    solve(8, b, pass, part1, part2)
+}
+
+const EXAMPLE: &[u8] = b"Seed: abcde\nPassword start: 60\nPassword length: 8\n";
+
+#[test]
+fn example() with Alloc, Panic {
+    let t = pass(EXAMPLE).expect("a pass");
+    assert_eq(part1(&t), String::from_str("dceacbed"));
+    assert_eq(part2(&t), String::from_str("edebcaac"));
+}
+
+// Every window of the string grown step by step, across the steps' seams, read back by `fill`.
+#[test]
+fn matches_growing() with Alloc, Panic {
+    let s = b"xyz".to_buf();
+    let n: usize = 1;
+    while s.len() < 120 {
+        for i in 0..n {
+            let c = s[2 * n - 2 - i];
+            s.push(c)
+        }
+        n += 1
+    }
+    let t = Pass { seed: b"xyz".to_buf(), start: 0, len: 7 };
+    for p in 0..s.len() - 7 { assert_eq(password(&t, u64::from(p)).as_bytes(), &s[p..p + 7]) }
+}
+
+#[test]
+fn rejects_bad_passes() with Alloc, Panic {
+    assert_eq(assert_err(pass(b"Seed: a\nPassword start: 3\nPassword length: 2\n")), ShortSeed);
+    assert_eq(assert_err(pass(b"Seed: ab\nPassword start: 0\nPassword length: 2")), NoLetterZero);
+    assert_eq(assert_err(pass(b"Seed: a1\nPassword start: 3\nPassword length: 2\n")), Unreadable);
+    assert_eq(assert_err(pass(b"Seed: ab\nPassword start: 3\n")), Unreadable);
+}

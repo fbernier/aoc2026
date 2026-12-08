@@ -24,7 +24,11 @@ and `rustfmt` with its defaults.
 | 5 | 537.84 | 937.62 | 1.74× | 155 (+26) | 159 (+30) |
 | 6 | 45.33 | 63.23 | 1.39× | 181 (+51) | 229 (+59) |
 | 7 | 147.25 | 190.60 | 1.29× | 206 (+35) | 221 (+46) |
-| **all** | | | | **887 (+317)** | **958 (+374)** |
+| 8 | 0.77 | 0.74 | 0.96× | 86 (+28) | 93 (+50) |
+| **all** | | | | **973 (+345)** | **1051 (+424)** |
+
+Day 8's row is a later run, on a busier machine (day 7 measured 221 µs against 272 µs in it):
+compare its ratio with the rows above, not its microseconds.
 
 Whole programs: a Weir binary is 141–150 KB, a stripped Rust one 330–356 KB. Day 7 runs end to
 end, startup and file read included, in 686 µs against Rust's 796 µs.
@@ -55,11 +59,19 @@ end, startup and file read included, in 686 µs against Rust's 796 µs.
   profile), where Weir's `split_once_str` runs its vectorised byte scan (7.5%). Interning names
   costs both about the same, SipHash against rapidhash. The elimination itself is within a few
   percent.
+- **Day 8** (read a window of a string that grows by reversed copies of itself, at letter
+  10¹⁴): no string is grown. A run of letters inside step `n`'s copy is an earlier run
+  backwards, so `fill` maps the 16-letter window down to the seed in about six levels, `n` from
+  an integer square root each time. Parsing is 0.05 µs on both sides; `fill` is 83% of Weir's
+  profile and 80% of Rust's, and half of Weir's `fill` is std's `isqrt`, a bit-by-bit loop of up
+  to 32 rounds, where Rust's `u64::isqrt` starts from a table and takes a few divisions. The
+  passwords alone take 0.65 µs in Weir against 0.55 µs in Rust; formatting them evens the total.
 
 The pattern: wherever the time is a tight loop over plain data (days 2–4), the two are within
 10%; wherever it is std's text and hashing (days 5–7), Weir's std is tuned for this kind of
 input and Rust's defaults are not. Rust closes most of that gap with crates (`ahash` or
-`rustc-hash`, `itoa`, `memchr::memmem`), which these std-only versions do not use.
+`rustc-hash`, `itoa`, `memchr::memmem`), which these std-only versions do not use. Day 8 turns
+it round: its one std call that matters is arithmetic, and there Rust's std is the tuned one.
 
 ## What reads differently
 
@@ -77,6 +89,10 @@ input and Rust's defaults are not. Rust closes most of that gap with crates (`ah
 - **Bytes are first class.** Input is `&[u8]`, and its helpers (`lines`, `split_once_str`,
   `strip_prefix`, `parse_int`, `trim`) are vectorised. The Rust versions work on `&str` and
   reach for `as_bytes()` where a byte loop is wanted.
+- **Constants fit every target.** Day 8's `const LATER: usize = 100000000000000` is
+  `R-Comptime` on every host: a compile-time `usize` must fit 32 bits, so positions are `u64`
+  from the start. Rust's `overflowing_literals` rejects the same constant only when building for
+  a 32-bit target, so a 64-bit build never learns of it.
 - **Seeded randomness in std.** Day 3's randomised test uses `std::rand::Xoshiro`; the Rust test
   carries its own SplitMix64, since std has no seeded generator.
 - **Smaller binaries**, a third to half the size of a stripped Rust one.
@@ -98,13 +114,19 @@ input and Rust's defaults are not. Rust closes most of that gap with crates (`ah
 - **Small conveniences**: `self as u8` for an enum's index where Weir writes a `match`;
   `binary_search_by_key` for day 7's sorted insert where Weir walks the terms; a `[t] = …`
   slice pattern binding the one remaining term.
+- **Slices are richer than byte views.** Day 8's Rust copies a seed run with
+  `copy_from_slice` and turns it with `reverse()`, and picks which `&mut` range to write by a
+  closure; Weir's `&mut [u8]` has neither method, so its seed copy is a byte loop that flips the
+  index when the run is backwards. Rust's `lines()` is an `Iterator`, so day 8's parser pulls
+  three lines with `next()?` and keeps each; Weir's lending cursor ends a line at the next pull,
+  so its parser cuts the input with two `split_once(b'\n')` instead.
 - **Maturity.** Error messages, IDE support and crates are Rust's to lose; Weir's checker
   diagnostics are good (each names its rule and a fix), but the language changes under the
   code, as day 2 shows.
 
 ### Lines of code
 
-The totals are within 8% (887 against 958). Most of Rust's extra lines are `rustfmt` laying a
+The totals are within 8% (973 against 1051). Most of Rust's extra lines are `rustfmt` laying a
 struct literal over several lines once it passes its small default width (`Point { x, y }`
 literals in days 6 and 7, `BadMap::NotGround` in day 3); Weir's formatter keeps them on one.
 Weir spends lines on what Rust derives (`impl Clone for Point = CopyClone;`,
