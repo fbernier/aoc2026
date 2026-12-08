@@ -24,11 +24,12 @@ and `rustfmt` with its defaults.
 | 5 | 537.84 | 937.62 | 1.74× | 155 (+26) | 159 (+30) |
 | 6 | 45.33 | 63.23 | 1.39× | 181 (+51) | 229 (+59) |
 | 7 | 147.25 | 190.60 | 1.29× | 206 (+35) | 221 (+46) |
-| 8 | 0.77 | 0.74 | 0.96× | 86 (+28) | 93 (+50) |
+| 8 | 0.60 | 0.57 | 0.95× | 86 (+28) | 93 (+50) |
 | **all** | | | | **973 (+345)** | **1051 (+424)** |
 
-Day 8's row is a later run, on a busier machine (day 7 measured 221 µs against 272 µs in it):
-compare its ratio with the rows above, not its microseconds.
+Day 8's row is a later run, in which every day took 1.2–1.5× the time above (day 7: 183 µs
+against 228 µs); the ratios held within 0.05×, but for day 5's (1.44×) and day 6's (1.01×).
+Compare day 8's ratio with the rows above, not its microseconds.
 
 Whole programs: a Weir binary is 141–150 KB, a stripped Rust one 330–356 KB. Day 7 runs end to
 end, startup and file read included, in 686 µs against Rust's 796 µs.
