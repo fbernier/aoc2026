@@ -9,6 +9,7 @@ pub fn input__aoc2026__aoc[Fs: Fs__std__fs, Env: Env, Alloc: Alloc](dir: &Dir__s
   may diverge
   aborts: Fs.open_errno, Fs.read_at_errno, Fs.size_errno, Alloc.alloc
   scheduling point: always
+  carries an abort through Alloc across a move: Fs resumes elsewhere
   holds dir across a migration: Fs.open_errno holds its arguments across a migration
   cleanup on an abort suspends on Fs
 
