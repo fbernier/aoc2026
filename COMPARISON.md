@@ -11,28 +11,27 @@ rebuilds both, times them and counts their lines; the table below is one run of 
 `codegen-units = 1`: Weir's `+`, `-` and `*` trap on overflow, so Rust is made to check as
 well. Each harness parses the input and answers both parts in a loop inside one process,
 formatting the answers every round so nothing is optimised away; µs/solve is hyperfine's mean
-over 10 runs divided by the rounds. LOC counts code lines (no blanks or comments) up to the end
-of `main`, then the tests after it in parentheses. Both are formatted by their tools: `weir fmt`
-and `rustfmt` with its defaults.
+over 10 runs divided by the rounds. The CPU is hybrid (Core Ultra X7 358H: performance,
+efficiency and low-power cores), and a run the scheduler puts on an efficiency core is up to
+1.8× slower, so the table is `taskset -c 2 ./compare.sh`, pinned to a performance core, with the
+power profile at `performance`; two such runs agree within 5%. LOC counts code lines (no blanks
+or comments) up to the end of `main`, then the tests after it in parentheses. Both are formatted
+by their tools: `weir fmt` and `rustfmt` with its defaults.
 
 | day | Weir µs/solve | Rust µs/solve | Rust/Weir | Weir LOC (+tests) | Rust LOC (+tests) |
 |---|---:|---:|---:|---:|---:|
-| 1 | 6.86 | 9.94 | 1.45× | 80 (+0) | 85 (+0) |
-| 2 | 1.25 | 1.37 | 1.10× | 85 (+62) | 84 (+66) |
-| 3 | 1321.18 | 1335.59 | 1.01× | 107 (+87) | 112 (+112) |
-| 4 | 226.03 | 244.90 | 1.08× | 73 (+56) | 68 (+61) |
-| 5 | 537.84 | 937.62 | 1.74× | 155 (+26) | 159 (+30) |
-| 6 | 45.33 | 63.23 | 1.39× | 181 (+51) | 229 (+59) |
-| 7 | 147.25 | 190.60 | 1.29× | 206 (+35) | 221 (+46) |
-| 8 | 0.60 | 0.57 | 0.95× | 86 (+28) | 93 (+50) |
+| 1 | 4.77 | 10.62 | 2.23× | 80 (+0) | 85 (+0) |
+| 2 | 0.87 | 0.99 | 1.14× | 85 (+62) | 84 (+66) |
+| 3 | 1079.18 | 1145.15 | 1.06× | 107 (+87) | 112 (+112) |
+| 4 | 235.07 | 242.20 | 1.03× | 73 (+56) | 68 (+61) |
+| 5 | 409.93 | 662.06 | 1.62× | 155 (+26) | 159 (+30) |
+| 6 | 27.17 | 37.11 | 1.37× | 181 (+51) | 229 (+59) |
+| 7 | 123.14 | 151.86 | 1.23× | 206 (+35) | 221 (+46) |
+| 8 | 0.37 | 0.38 | 1.03× | 86 (+28) | 93 (+50) |
 | **all** | | | | **973 (+345)** | **1051 (+424)** |
 
-Day 8's row is a later run, in which every day took 1.2–1.5× the time above (day 7: 183 µs
-against 228 µs); the ratios held within 0.05×, but for day 5's (1.44×) and day 6's (1.01×).
-Compare day 8's ratio with the rows above, not its microseconds.
-
-Whole programs: a Weir binary is 141–150 KB, a stripped Rust one 330–356 KB. Day 7 runs end to
-end, startup and file read included, in 686 µs against Rust's 796 µs.
+Whole programs: a Weir binary is 141–154 KB, a stripped Rust one 347–371 KB. Day 7 runs end to
+end, startup and file read included, in 600 µs against Rust's 627 µs.
 
 ## Where the time goes, day by day
 
@@ -42,16 +41,17 @@ end, startup and file read included, in 686 µs against Rust's 796 µs.
   sides. Rust keeps the number being read as an `Option<usize>`; Weir keeps a flag beside it.
   Not traced further.
 - **Day 2** (one pass over colour bytes): the same loop, about a microsecond either way; at this
-  size the 10% gap is the harness's formatting as much as the loop. Not traced further.
+  size the 14% gap is the harness's formatting as much as the loop. Not traced further.
 - **Day 3** (squares among trees, bit-grid lookups): identical work and identical time. No
   parsing or allocation in the hot loop, so the two backends meet.
 - **Day 4** (shortest period of barcodes with wildcards): Rust's `fits` is an iterator chain
-  (`step_by`, `filter`, `Option::get_or_insert`), Weir's a `while` loop; 8% apart.
-- **Day 5** (search over a microwave's display values): the widest gap. 44% of Rust's time is
-  `Digits::of`, a hand-written digit split that divides by 10 for every digit, because Rust's std
-  has no public "decimal digits into a buffer" (the `itoa` crate fills that gap). Weir's std has
-  one, `std::bytes::decimal_tail`, and the Weir code uses it. Rust's `HashSet` also hashes with
-  SipHash where Weir's uses rapidhash, though that costs less here than the digits.
+  (`step_by`, `filter`, `Option::get_or_insert`), Weir's a `while` loop; within 3%.
+- **Day 5** (search over a microwave's display values): the widest gap traced. 44% of Rust's
+  time is `Digits::of`, a hand-written digit split that divides by 10 for every digit, because
+  Rust's std has no public "decimal digits into a buffer" (the `itoa` crate fills that gap).
+  Weir's std has one, `std::bytes::decimal_tail`, and the Weir code uses it. Rust's `HashSet`
+  also hashes with SipHash where Weir's uses rapidhash, though that costs less here than the
+  digits.
 - **Day 6** (unfold a wired grid): 25% of Rust's time is `memchr`, one call per short line from
   `str::lines`. Weir's `lines()` cursor keeps each 64-byte block's newline mask from line to
   line, so a block of short lines is scanned once.
@@ -63,16 +63,18 @@ end, startup and file read included, in 686 µs against Rust's 796 µs.
 - **Day 8** (read a window of a string that grows by reversed copies of itself, at letter
   10¹⁴): no string is grown. A run of letters inside step `n`'s copy is an earlier run
   backwards, so `fill` maps the 16-letter window down to the seed in about six levels, `n` from
-  an integer square root each time. Parsing is 0.05 µs on both sides; `fill` is 83% of Weir's
-  profile and 80% of Rust's, and half of Weir's `fill` is std's `isqrt`, a bit-by-bit loop of up
-  to 32 rounds, where Rust's `u64::isqrt` starts from a table and takes a few divisions. The
-  passwords alone take 0.65 µs in Weir against 0.55 µs in Rust; formatting them evens the total.
+  an integer square root each time. Parsing is 0.035 µs on both sides; `fill` is 77% of Weir's
+  profile and 80% of Rust's, and a third of Weir's `fill` is std's `isqrt`, a bit-by-bit loop of
+  up to 32 rounds, where Rust's `u64::isqrt` starts from a table and takes a few divisions. The
+  passwords alone take 0.351 µs in Weir against 0.334 µs in Rust; Rust's `format!` of the two
+  answers costs 0.03 µs, Weir's `f"…"` next to nothing, which turns the total round. On an
+  efficiency core the loop weighs more: the passwords took 0.65 µs against 0.55 µs there.
 
 The pattern: wherever the time is a tight loop over plain data (days 2–4), the two are within
-10%; wherever it is std's text and hashing (days 5–7), Weir's std is tuned for this kind of
+15%; wherever it is std's text and hashing (days 5–7), Weir's std is tuned for this kind of
 input and Rust's defaults are not. Rust closes most of that gap with crates (`ahash` or
-`rustc-hash`, `itoa`, `memchr::memmem`), which these std-only versions do not use. Day 8 turns
-it round: its one std call that matters is arithmetic, and there Rust's std is the tuned one.
+`rustc-hash`, `itoa`, `memchr::memmem`), which these std-only versions do not use. Day 8's one
+std call that matters is arithmetic, and there Rust's std is the tuned one, by 5%.
 
 ## What reads differently
 
