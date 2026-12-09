@@ -20,18 +20,19 @@ by their tools: `weir fmt` and `rustfmt` with its defaults.
 
 | day | Weir µs/solve | Rust µs/solve | Rust/Weir | Weir LOC (+tests) | Rust LOC (+tests) |
 |---|---:|---:|---:|---:|---:|
-| 1 | 4.77 | 10.62 | 2.23× | 80 (+0) | 85 (+0) |
-| 2 | 0.87 | 0.99 | 1.14× | 85 (+62) | 84 (+66) |
-| 3 | 1079.18 | 1145.15 | 1.06× | 107 (+87) | 112 (+112) |
-| 4 | 235.07 | 242.20 | 1.03× | 73 (+56) | 68 (+61) |
-| 5 | 409.93 | 662.06 | 1.62× | 155 (+26) | 159 (+30) |
-| 6 | 27.17 | 37.11 | 1.37× | 181 (+51) | 229 (+59) |
-| 7 | 123.14 | 151.86 | 1.23× | 206 (+35) | 221 (+46) |
+| 1 | 4.76 | 10.61 | 2.23× | 80 (+0) | 85 (+0) |
+| 2 | 0.87 | 0.98 | 1.13× | 85 (+62) | 84 (+66) |
+| 3 | 1074.26 | 1128.29 | 1.05× | 107 (+87) | 112 (+112) |
+| 4 | 234.31 | 232.69 | 0.99× | 73 (+56) | 68 (+61) |
+| 5 | 403.79 | 653.31 | 1.62× | 155 (+26) | 159 (+30) |
+| 6 | 28.43 | 36.42 | 1.28× | 181 (+51) | 229 (+59) |
+| 7 | 121.69 | 149.50 | 1.23× | 206 (+35) | 221 (+46) |
 | 8 | 0.37 | 0.38 | 1.03× | 86 (+28) | 93 (+50) |
-| **all** | | | | **973 (+345)** | **1051 (+424)** |
+| 9 | 668.02 | 563.06 | 0.84× | 207 (+19) | 210 (+24) |
+| **all** | | | | **1180 (+364)** | **1261 (+448)** |
 
 Whole programs: a Weir binary is 141–154 KB, a stripped Rust one 347–371 KB. Day 7 runs end to
-end, startup and file read included, in 600 µs against Rust's 627 µs.
+end, startup and file read included, in 556 µs against Rust's 609 µs.
 
 ## Where the time goes, day by day
 
@@ -41,7 +42,7 @@ end, startup and file read included, in 600 µs against Rust's 627 µs.
   sides. Rust keeps the number being read as an `Option<usize>`; Weir keeps a flag beside it.
   Not traced further.
 - **Day 2** (one pass over colour bytes): the same loop, about a microsecond either way; at this
-  size the 14% gap is the harness's formatting as much as the loop. Not traced further.
+  size the 13% gap is the harness's formatting as much as the loop. Not traced further.
 - **Day 3** (squares among trees, bit-grid lookups): identical work and identical time. No
   parsing or allocation in the hot loop, so the two backends meet.
 - **Day 4** (shortest period of barcodes with wildcards): Rust's `fits` is an iterator chain
@@ -69,12 +70,22 @@ end, startup and file read included, in 600 µs against Rust's 627 µs.
   passwords alone take 0.351 µs in Weir against 0.334 µs in Rust; Rust's `format!` of the two
   answers costs 0.03 µs, Weir's `f"…"` next to nothing, which turns the total round. On an
   efficiency core the loop weighs more: the passwords took 0.65 µs against 0.55 µs there.
+- **Day 9** (deduce damaged traces on a grid where each trace connects two sides; part 2 the one
+  loop through them all): no search. The rule of two, and in part 2 a rule that no connection
+  may close a loop early, checked on the ends of each path as it grows, settle every tile of
+  the input and of the examples. Reading the board with part 1's deduction takes 302 µs in Weir
+  and 300 µs in Rust; part 2 takes 345 µs against 234 µs, and that is the whole gap. In Weir's
+  profile `Circuit::join`, random reads of the path-end table, is 23% (Rust's 21%), and
+  `Board::beside` 6.6% as a call of its own, where Rust inlines it. Ringing the board with
+  obstructions, so that a neighbour is an offset instead of a division of the tile index and
+  four edge tests, took 38 µs off Weir and 119 µs off Rust.
 
 The pattern: wherever the time is a tight loop over plain data (days 2–4), the two are within
 15%; wherever it is std's text and hashing (days 5–7), Weir's std is tuned for this kind of
 input and Rust's defaults are not. Rust closes most of that gap with crates (`ahash` or
 `rustc-hash`, `itoa`, `memchr::memmem`), which these std-only versions do not use. Day 8's one
-std call that matters is arithmetic, and there Rust's std is the tuned one, by 5%.
+std call that matters is arithmetic, and there Rust's std is the tuned one, by 5%. Day 9 is
+plain data, yet Rust is 16% ahead, all of it in part 2's path joining.
 
 ## What reads differently
 
@@ -96,6 +107,9 @@ std call that matters is arithmetic, and there Rust's std is the tuned one, by 5
   `R-Comptime` on every host: a compile-time `usize` must fit 32 bits, so positions are `u64`
   from the start. Rust's `overflowing_literals` rejects the same constant only when building for
   a 32-bit target, so a 64-bit build never learns of it.
+- **Shift widths are proved.** Day 9's `side(k)` is `0x11 << k` under `requires k < 4`, which
+  each caller's `for k in 0..4u8` proves, so the shift carries no check; Rust's
+  `overflow-checks` tests it at run time.
 - **Seeded randomness in std.** Day 3's randomised test uses `std::rand::Xoshiro`; the Rust test
   carries its own SplitMix64, since std has no seeded generator.
 - **Smaller binaries**, a third to half the size of a stripped Rust one.
@@ -123,13 +137,18 @@ std call that matters is arithmetic, and there Rust's std is the tuned one, by 5
   index when the run is backwards. Rust's `lines()` is an `Iterator`, so day 8's parser pulls
   three lines with `next()?` and keeps each; Weir's lending cursor ends a line at the next pull,
   so its parser cuts the input with two `split_once(b'\n')` instead.
+- **Owned values come apart freely.** Day 9's Rust hands back `c.board` from an owned
+  `Circuit`; Weir refuses a move out of a field (`W-Move`) and takes the struct apart with
+  `let Circuit { board, made, tiles, .. } = c;`. Rust also loops over a small array
+  (`for k in [1, 2]`), where Weir does not iterate a byte array yet and counts sides `0..4u8`,
+  and walks the board's rows with `chunks_exact(…).enumerate()` where Weir computes each index.
 - **Maturity.** Error messages, IDE support and crates are Rust's to lose; Weir's checker
   diagnostics are good (each names its rule and a fix), but the language changes under the
-  code, as day 2 shows.
+  code, as day 2 shows, and day 9 began by re-blessing `aoc.iface` after a compiler rebuild.
 
 ### Lines of code
 
-The totals are within 8% (973 against 1051). Most of Rust's extra lines are `rustfmt` laying a
+The totals are within 7% (1180 against 1261). Most of Rust's extra lines are `rustfmt` laying a
 struct literal over several lines once it passes its small default width (`Point { x, y }`
 literals in days 6 and 7, `BadMap::NotGround` in day 3); Weir's formatter keeps them on one.
 Weir spends lines on what Rust derives (`impl Clone for Point = CopyClone;`,

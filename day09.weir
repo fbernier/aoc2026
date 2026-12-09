@@ -1,0 +1,294 @@
+//! Day 9: Peaceful Parlor. https://adventofcode.com/2026/day/9
+use std::buf::{Buf};
+use std::bytes::{lines};
+use std::clone::{Clone, DeriveClone};
+use std::cmp::{DeriveEq, Eq};
+use std::debug::{Debug, DeriveDebug};
+use std::fs::{Blocking, cwd};
+use std::string::{Display, Fmt};
+use std::test::{assert_eq, assert_err};
+use aoc::{input, solve};
+
+// The sides a trace may connect to: side `k` is bit `1 << k`, north, east, south and west.
+const N: u8 = 1;
+const E: u8 = 2;
+const S: u8 = 4;
+const W: u8 = 8;
+
+// The microseconds a trace takes to print before its position counts, by the sides it connects:
+// `|` 2, `-` 3, `F` 5, `7` 7, `L` 11, `J` 13, and nothing for a tile of fewer than two.
+const TIME: [u64; 16] = [0, 0, 0, 11, 0, 2, 5, 0, 0, 13, 3, 0, 7, 0, 0, 0];
+
+// A tile known to connect to the sides in `on` and to none other.
+fn fixed(on: u8) -> u8 {
+    on | (15 ^ on) << 4
+}
+
+// What a tile knows of its connections, seen from the tile across each side: every side bit, in
+// both nibbles, moved to the opposite side.
+fn flip(l: u8) -> u8 {
+    l << 2 & 0xCC | l >> 2 & 0x33
+}
+
+// Both nibbles' bits for side `k`.
+fn side(k: u8) -> u8 requires k < 4 {
+    0x11 << k
+}
+
+// What the rule of two settles of a tile whose links are `l`: when two connections are known the
+// open sides connect nowhere, when two sides without one are known the open sides connect.
+// `None` when the tile has more than two of either.
+fn forced(l: u8) -> Option<u8> {
+    let (on, off) = (l & 15, l >> 4);
+    if on & off != 0 || 2 < on.count_ones() || 2 < off.count_ones() { return None };
+    let open = 15 ^ (on | off);
+    Some(if on.count_ones() == 2 { open << 4 } else if off.count_ones() == 2 { open } else { 0 })
+}
+
+// An obstruction: a tile that connects nowhere.
+const WALL: u8 = fixed(0);
+
+// What is known of each tile's connections, row by row: bit `d` of the low nibble when it
+// connects to side `d`, of the high nibble when it does not. A frame of obstructions rings the
+// `width` by `height` tiles of the board, so each of those has four neighbours: row `y`, column
+// `x` is tile `(y + 1) * (width + 2) + x + 1`.
+struct Board {
+    width: usize,
+    height: usize,
+    links: Buf<u8>,
+}
+
+impl Clone for Board = DeriveClone;
+
+impl Debug for Board = DeriveDebug;
+
+impl Board {
+    // The tile beside tile `i` of the board on side `k`.
+    fn beside(&self, i: usize, k: u8) -> usize with Panic {
+        let stride = self.width + 2;
+        match k {
+            0 => i - stride,
+            1 => i + 1,
+            2 => i + stride,
+            _ => i - 1,
+        }
+    }
+
+    // The row and column of tile `i` of the board.
+    fn place(&self, i: usize) -> (usize, usize) with Panic {
+        let stride = self.width + 2;
+        (i / stride - 1, i % stride - 1)
+    }
+
+    // Tile `i` learns each connection the tile beside it already settles.
+    fn learn(&mut self, i: usize) with Panic {
+        for k in 0..4u8 {
+            let j = self.beside(i, k);
+            self.links[i] |= flip(self.links[j]) & side(k)
+        }
+    }
+
+    // Settles side `k` of tile `i` and of the tile across it, `on` or not; that tile.
+    fn set(&mut self, i: usize, k: u8, on: Bool) -> usize with Panic requires k < 4 {
+        let j = self.beside(i, k);
+        let bits = side(k) & if on { 0x0F } else { 0xF0 };
+        self.links[i] |= bits;
+        self.links[j] |= flip(bits);
+        j
+    }
+}
+
+// Why a board could not be read or repaired; rows and columns count from 0.
+enum BadBoard: copy {
+    // A byte that is no tile, at its row and column.
+    NotATile(usize, usize, u8),
+    // A row not as wide as the first.
+    Ragged(usize),
+    // A tile at its row and column that cannot connect to exactly two sides.
+    Impossible(usize, usize),
+}
+
+impl Eq for BadBoard = DeriveEq;
+
+impl Debug for BadBoard = DeriveDebug;
+
+impl Display for BadBoard {
+    fn fmt(&self) with Fmt {
+        match *self {
+            NotATile(y, x, c) => (&f"row {y}, column {x}: '{char::from(c)}' is no tile").fmt(),
+            Ragged(y) => (&f"row {y} is not as wide as the first").fmt(),
+            Impossible(y, x) => (&f"row {y}, column {x}: no trace fits").fmt(),
+        }
+    }
+}
+
+// The board, with every damaged trace whose shape the others force repaired.
+fn board(input: &[u8]) -> Result<Board, BadBoard> with Alloc, Panic {
+    let links: Buf<u8> = Buf::with_capacity(input.len() * 2);
+    let tiles: Buf<usize> = Buf::new();
+    let (width, height): (usize, usize) = (0, 0);
+    for line in lines(input) {
+        if height == 0 {
+            width = line.len();
+            links.resize(width + 2, WALL)
+        } else if line.len() != width {
+            return Err(Ragged(height))
+        };
+        links.push(WALL);
+        for x in 0..line.len() {
+            let l = match line[x] {
+                b'#' => WALL,
+                b'.' => 0,
+                b'|' => fixed(N | S),
+                b'-' => fixed(E | W),
+                b'F' => fixed(S | E),
+                b'7' => fixed(S | W),
+                b'L' => fixed(N | E),
+                b'J' => fixed(N | W),
+                c => return Err(NotATile(height, x, c)),
+            };
+            if l != WALL { tiles.push(links.len()) };
+            links.push(l)
+        }
+        links.push(WALL);
+        height += 1
+    }
+    links.resize(links.len() + width + 2, WALL);
+    let b = Board { width, height, links };
+    for i in &tiles { b.learn(*i) }
+    let todo = tiles;
+    while let Some(i) = todo.pop() {
+        let Some(set) = forced(b.links[i]) else {
+            let (y, x) = b.place(i);
+            return Err(Impossible(y, x))
+        };
+        for k in 0..4u8 { if set & side(k) != 0 { todo.push(b.set(i, k, set & 15 != 0)) } }
+    }
+    Ok(b)
+}
+
+// The board on its way to one loop through every trace: each run of connected traces is a path,
+// and `end` names, for each tile at an end of one, the tile at its other end. `made` counts the
+// connections made, `tiles` the tiles to make them through.
+struct Circuit {
+    board: Board,
+    end: Buf<usize>,
+    made: usize,
+    tiles: usize,
+}
+
+impl Circuit {
+    // `board` repaired to one loop through every trace, when the rule of two and the rule
+    // against closing a loop early settle every side; `None` when they do not, or when the board
+    // breaks either.
+    fn repair(board: &Board) -> Option<Board> with Alloc, Panic {
+        let n = board.links.len();
+        let end: Buf<usize> = Buf::with_capacity(n);
+        let tiles: usize = 0;
+        for i in 0..n {
+            end.push(i);
+            if board.links[i] != WALL { tiles += 1 }
+        }
+        let c = Circuit { board: board.clone(), end, made: 0, tiles };
+        let todo: Buf<usize> = Buf::new();
+        for i in 0..n {
+            for k in 1..3u8 {
+                if c.board.links[i] & side(k) & 15 != 0 {
+                    let j = c.board.beside(i, k);
+                    c.join(i, j, &mut todo)?
+                }
+            }
+        }
+        c.settle(todo)?;
+        let Circuit { board, made, tiles, .. } = c;
+        if made == tiles { Some(board) } else { None }
+    }
+
+    // Records the connection of tiles `a` and `b`, ends of two paths; when that leaves the joined
+    // path's ends side by side, they may not connect, unless that closes the loop. `None` when
+    // the connection closes a loop that leaves traces out.
+    fn join(&mut self, a: usize, b: usize, todo: &mut Buf<usize>) -> Option<Unit> with
+        Alloc,
+        Panic,
+    {
+        self.made += 1;
+        let (ea, eb) = (self.end[a], self.end[b]);
+        if ea == b { return if self.made == self.tiles { Some(()) } else { None } };
+        self.end[ea] = eb;
+        self.end[eb] = ea;
+        if self.made + 1 == self.tiles { return Some(()) };
+        let l = self.board.links[ea];
+        for k in 0..4u8 {
+            if l & side(k) == 0 && self.board.beside(ea, k) == eb {
+                self.board.set(ea, k, false);
+                todo.push(ea);
+                todo.push(eb)
+            }
+        }
+        Some(())
+    }
+
+    // Settles what the rule of two and the paths' ends force, from the tiles in `todo` on.
+    fn settle(&mut self, todo: Buf<usize>) -> Option<Unit> with Alloc, Panic {
+        while let Some(i) = todo.pop() {
+            let set = forced(self.board.links[i])?;
+            for k in 0..4u8 {
+                if set & side(k) == 0 { continue };
+                let j = self.board.set(i, k, set & 15 != 0);
+                todo.push(j);
+                if set & 15 != 0 { self.join(i, j, &mut todo)? }
+            }
+        }
+        Some(())
+    }
+}
+
+// How long the known traces take to print: each its time by its position, 1 plus its row plus
+// 1000 for each column.
+fn print_time(b: &Board) -> u64 with Panic {
+    let stride = b.width + 2;
+    let total: u64 = 0;
+    for y in 0..b.height {
+        for x in 0..b.width {
+            let l = b.links[(y + 1) * stride + x + 1];
+            total += TIME[usize::from(l & 15)] * u64::from(1 + y + 1000 * x)
+        }
+    }
+    total
+}
+
+fn part1(b: &Board) -> u64 with Panic {
+    print_time(b)
+}
+
+fn part2(b: &Board) -> u64 with Alloc, Panic {
+    print_time(&Circuit::repair(b).expect("the rules leave no single loop through every trace"))
+}
+
+fn main() -> ExitCode with Sys, Env, Alloc, Panic, Stdout, Stderr {
+    let b = with Blocking { input(&cwd().expect("cannot open the working directory"), 9) };
+    solve(9, b, board, part1, part2)
+}
+
+const FIRST: &[u8] = b"...#..\n......\nF...F.\nL..7..\n......\n...#..\n";
+
+const LARGE: &[u8] = b"..........\n.|.F..|...\n..|....-..\n...L.F-..J\nL...#...-.\n.....-...|\n..7#L..|..\n|.........\n..||..-.-.\n..........\n";
+
+#[test]
+fn examples() with Alloc, Panic {
+    let first = board(FIRST).expect("a board");
+    assert_eq(part1(&first), 290521);
+    assert_eq(part2(&first), 662985);
+    assert_eq(part1(&board(b"F-7\n|#|\nL-J\n").expect("a board")), 50104);
+    let large = board(LARGE).expect("a board");
+    assert_eq(part1(&large), 1853455);
+    assert_eq(part2(&large), 2663193);
+}
+
+#[test]
+fn rejects_bad_boards() with Alloc, Panic {
+    assert_eq(assert_err(board(b"..\n.x\n")), NotATile(1, 1, b'x'));
+    assert_eq(assert_err(board(b"...\n..\n")), Ragged(1));
+    assert_eq(assert_err(board(b"-\n")), Impossible(0, 0));
+    assert_eq(assert_err(board(b".#\n##\n")), Impossible(0, 0));
+}
