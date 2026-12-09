@@ -28,7 +28,6 @@ pub fn solve__aoc2026__aoc<T: drops {Alloc}, E: drops {Alloc} canon(Display__std
   may diverge
   aborts: Alloc.alloc
   scheduling point: Panic not quiet | Stderr not quiet | Stdout not quiet
-  holds what may not move at a scheduling point: always
   destroys values of A, B, E, T
   callback parse: envelope edges {A, S}; handed to Alloc, Panic; pinned: Alloc not portable | Panic not portable | Stderr not portable | Stdout not portable; holds part1, part2
   callback part1: envelope edges {A, S}; handed to Alloc, Panic; pinned: always; holds part2
