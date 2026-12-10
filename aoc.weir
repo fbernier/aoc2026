@@ -1,11 +1,13 @@
 //! What every day shares: loading the puzzle input, printing both answers, and the parsing that
 //! most puzzles start with. A day's `main` reads its input under the file system it chooses,
-//! then hands it over: `let b = with Blocking { input(&cwd()…, day) }; solve(day, b, …)`.
+//! then hands it over under the log it chooses: `let b = with Blocking { input(&cwd()…, day) };
+//! with ToStderr(log_level()) { solve(day, b, …) }`.
 use std::buf::{Buf};
 use std::bytes::{is_ascii_digit};
-use std::env::{arg};
+use std::env::{arg, var_or};
 use std::error::{ErrorKind};
 use std::fs::{Dir, Fs};
+use std::log::{Level, Log, Warn};
 use std::string::{Display, Fmt, eprintln, println};
 use std::test::{assert_eq};
 
@@ -16,6 +18,12 @@ pub fn input(dir: &Dir, day: Int) -> Result<Buf<u8>, ErrorKind> with Fs, Env, Al
         Some(p) => dir.read_all(p.as_bytes()),
         None => dir.read_all(f"input/day{day:02}.txt".as_bytes()),
     }
+}
+
+/// The most detailed level of log records a run keeps: `AOC_LOG` names it (`debug`, `info`, …),
+/// else warnings and errors only.
+pub fn log_level() -> Level with Env, Alloc {
+    Level::parse(var_or(b"AOC_LOG", b"warn").as_bytes()).unwrap_or(Warn)
 }
 
 /// The error of a parse that cannot fail: it has no value.
@@ -29,14 +37,14 @@ impl Display for Never {
 
 /// Parses `day`'s `input` once, runs both parts on what `parse` made and prints their answers,
 /// one per line; or prints why the input could not be read or parsed. A `parse` that accepts
-/// every input answers `Result<T, Never>`.
+/// every input answers `Result<T, Never>`. What the parts report goes to the `Log` in scope.
 pub fn solve<T: drops {Alloc}, E: Display + drops {Alloc}, A: Display + drops {Alloc}, B: Display + drops {Alloc}>(
     day: Int,
     input: Result<Buf<u8>, ErrorKind>,
     parse: fn(&[u8]) -> Result<T, E> with Alloc, Panic {panic: terminal},
-    part1: fn(&T) -> A with Alloc, Panic {panic: terminal},
-    part2: fn(&T) -> B with Alloc, Panic {panic: terminal},
-) -> ExitCode with Alloc, Panic, Stdout, Stderr {
+    part1: fn(&T) -> A with Alloc, Panic {panic: terminal}, Log any,
+    part2: fn(&T) -> B with Alloc, Panic {panic: terminal}, Log any,
+) -> ExitCode with Alloc, Panic, Stdout, Stderr, Log {
     let b = match input {
         Ok(b) => b,
         Err(e) => {

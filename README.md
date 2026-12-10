@@ -6,12 +6,16 @@ A Weir package: one file per day, `dayNN.weir`, beside `aoc.weir`, which every d
 `dir`, under whichever `Fs` handler is installed; a day's `main` reads it
 `with Blocking { input(&cwd()…, day) }`. `solve(day, input, parse, part1, part2)` parses it once
 and prints `part 1: …` and `part 2: …`, or the error `parse` answers instead; a `parse` that
-accepts any input answers `Result<T, Never>`. `ints` pulls every integer out of the text.
+accepts any input answers `Result<T, Never>`. The parts may report through `std::log`'s `Log`,
+whose handler `main` installs: `with ToStderr(log_level()) { solve(…) }`, the level from
+`AOC_LOG` (`debug`, `info`, …; warnings only when unset). `ints` pulls every integer out of the
+text.
 
 ```sh
 weir run day01.weir                  # interpret, on input/day01.txt
 weir run day01.weir -- other.txt     # on another file
 weir build -O day01.weir -o day01 && ./day01   # native, for the slow days
+AOC_LOG=debug ./day10                # with what the parts report, on stderr
 weir test --native                   # every day's #[test]s, as native binaries
 weir fmt --write .
 ```

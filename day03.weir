@@ -4,10 +4,11 @@ use std::bytes::{lines};
 use std::cmp::{DeriveEq, Eq};
 use std::debug::{Debug, DeriveDebug};
 use std::fs::{Blocking, cwd};
+use std::log::{ToStderr};
 use std::rand::{Xoshiro};
 use std::string::{Display, Fmt};
 use std::test::{assert_eq, assert_err};
-use aoc::{input, solve};
+use aoc::{input, log_level, solve};
 
 // A tree's column and row.
 struct Tree: copy {
@@ -133,7 +134,7 @@ fn part2(m: &Map) -> u64 with Panic {
 
 fn main() -> ExitCode with Sys, Env, Alloc, Panic, Stdout, Stderr {
     let b = with Blocking { input(&cwd().expect("cannot open the working directory"), 3) };
-    solve(3, b, map, part1, part2)
+    with ToStderr(log_level()) { solve(3, b, map, part1, part2) }
 }
 
 fn parsed(b: &[u8]) -> Map with Alloc, Panic {

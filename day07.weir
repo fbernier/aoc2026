@@ -4,10 +4,11 @@ use std::clone::{Clone, CopyClone, DeriveClone};
 use std::cmp::{DeriveEq, Eq, min};
 use std::debug::{Debug, DeriveDebug};
 use std::fs::{Blocking, cwd};
+use std::log::{ToStderr};
 use std::map::{HashMap};
 use std::string::{Display, Fmt};
 use std::test::{assert_eq, assert_err};
-use aoc::{input, solve};
+use aoc::{input, log_level, solve};
 
 // A place, or the step from one place to another.
 struct Point: copy {
@@ -263,7 +264,7 @@ fn part2(m: &Map) -> Point with Alloc, Panic {
 
 fn main() -> ExitCode with Sys, Env, Alloc, Panic, Stdout, Stderr {
     let b = with Blocking { input(&cwd().expect("cannot open the working directory"), 7) };
-    solve(7, b, map, part1, part2)
+    with ToStderr(log_level()) { solve(7, b, map, part1, part2) }
 }
 
 const EXAMPLE: &[u8] = b"A is at 10606,13707\nB is +17,-161 from A\nC is -91,+60 from D\nE is at 10379,13888\nG is +0,-0 from H\nSHOVEL is between F and C\nF is at 9960,13817\nD is between E and B\n";

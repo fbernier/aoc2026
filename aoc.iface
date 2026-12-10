@@ -20,16 +20,23 @@ pub fn ints__aoc2026__aoc[Alloc: Alloc, Panic: Panic](b: &Bytes) -> Buf__std__bu
   aborts: Alloc.alloc, Panic.panic
   scheduling point: Panic not quiet
 
-pub fn solve__aoc2026__aoc<T: drops {Alloc}, E: drops {Alloc} canon(Display__std__string), A: drops {Alloc} canon(Display__std__string), B: drops {Alloc} canon(Display__std__string)>[Alloc: Alloc, Panic: Panic, Stdout: Stdout, Stderr: Stderr](day: Int, input: Result<Buf__std__buf<u8>[_], ErrorKind__std__error>, parse: fn[Alloc: Alloc[_], Panic: Panic {panic: terminal}](&Bytes) -> Result<T, E>, part1: fn[Alloc: Alloc[_], Panic: Panic {panic: terminal}](&T) -> A, part2: fn[Alloc: Alloc[_], Panic: Panic {panic: terminal}](&T) -> B) -> ExitCode
+pub fn log_level__aoc2026__aoc[Env: Env, Alloc: Alloc]() -> Level__std__log
+  bound Env: Env any
+  bound Alloc: Alloc any
+  aborts: Alloc.alloc
+  scheduling point: Env not quiet
+
+pub fn solve__aoc2026__aoc<T: drops {Alloc}, E: drops {Alloc} canon(Display__std__string), A: drops {Alloc} canon(Display__std__string), B: drops {Alloc} canon(Display__std__string)>[Alloc: Alloc, Panic: Panic, Stdout: Stdout, Stderr: Stderr, Log: Log__std__log](day: Int, input: Result<Buf__std__buf<u8>[_], ErrorKind__std__error>, parse: fn[Alloc: Alloc[_], Panic: Panic {panic: terminal}](&Bytes) -> Result<T, E>, part1: fn[Alloc: Alloc[_], Panic: Panic {panic: terminal}, Log: Log__std__log any](&T) -> A, part2: fn[Alloc: Alloc[_], Panic: Panic {panic: terminal}, Log: Log__std__log any](&T) -> B) -> ExitCode
   bound Alloc: Alloc any
   bound Panic: Panic { panic: terminal } any
   bound Stdout: Stdout any
   bound Stderr: Stderr any
+  bound Log: Log__std__log any
   may diverge
   aborts: Alloc.alloc
-  scheduling point: Panic not quiet | Stderr not quiet | Stdout not quiet
+  scheduling point: Log not quiet | Panic not quiet | Stderr not quiet | Stdout not quiet
   destroys values of A, B, E, T
-  callback parse: envelope edges {A, S}; handed to Alloc, Panic; pinned: Alloc not portable | Panic not portable | Stderr not portable | Stdout not portable; holds part1, part2
-  callback part1: envelope edges {A, S}; handed to Alloc, Panic; pinned: always; holds part2
-  callback part2: envelope edges {A, S}; handed to Alloc, Panic; pinned: always
+  callback parse: envelope edges {A, S}; handed to Alloc, Panic; pinned: Alloc not portable | Log not portable | Panic not portable | Stderr not portable | Stdout not portable; holds part1, part2
+  callback part1: envelope edges {A, S}; handed to Alloc, Panic, Log; pinned: always; holds part2
+  callback part2: envelope edges {A, S}; handed to Alloc, Panic, Log; pinned: always
   writes regions type A, type B, type E, type T

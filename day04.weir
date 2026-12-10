@@ -4,9 +4,10 @@ use std::bytes::{lines};
 use std::cmp::{DeriveEq, Eq};
 use std::debug::{Debug, DeriveDebug};
 use std::fs::{Blocking, cwd};
+use std::log::{ToStderr};
 use std::string::{Display, Fmt};
 use std::test::{assert, assert_eq, assert_err};
-use aoc::{input, solve};
+use aoc::{input, log_level, solve};
 
 // Every barcode's bytes back to back, each a colour (`roygbv`) or `?` for one that can't be
 // read; barcode `k` ends at `ends[k]`. Joined, they are the one long barcode of part 2.
@@ -90,7 +91,7 @@ fn part2(b: &Barcodes) -> usize with Panic {
 
 fn main() -> ExitCode with Sys, Env, Alloc, Panic, Stdout, Stderr {
     let b = with Blocking { input(&cwd().expect("cannot open the working directory"), 4) };
-    solve(4, b, barcodes, part1, part2)
+    with ToStderr(log_level()) { solve(4, b, barcodes, part1, part2) }
 }
 
 #[test]

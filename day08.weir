@@ -4,9 +4,10 @@ use std::bytes::{is_ascii_alphabetic};
 use std::cmp::{DeriveEq, Eq, min};
 use std::debug::{Debug, DeriveDebug};
 use std::fs::{Blocking, cwd};
+use std::log::{ToStderr};
 use std::string::{Display, Fmt, String};
 use std::test::{assert_eq, assert_err};
-use aoc::{input, solve};
+use aoc::{input, log_level, solve};
 
 // What the new protocol adds to the password's start.
 const LATER: u64 = 100000000000000;
@@ -111,7 +112,7 @@ fn part2(t: &Pass) -> String with Alloc, Panic {
 
 fn main() -> ExitCode with Sys, Env, Alloc, Panic, Stdout, Stderr {
     let b = with Blocking { input(&cwd().expect("cannot open the working directory"), 8) };
-    solve(8, b, pass, part1, part2)
+    with ToStderr(log_level()) { solve(8, b, pass, part1, part2) }
 }
 
 const EXAMPLE: &[u8] = b"Seed: abcde\nPassword start: 60\nPassword length: 8\n";

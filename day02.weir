@@ -3,9 +3,10 @@ use std::buf::{Buf};
 use std::bytes::{trim};
 use std::debug::{Debug, DeriveDebug};
 use std::fs::{Blocking, cwd};
+use std::log::{ToStderr};
 use std::string::{Display, Fmt};
 use std::test::{assert_eq, assert_err};
-use aoc::{input, solve};
+use aoc::{input, log_level, solve};
 
 // The waypoint colours in the order they repeat.
 enum Colour: copy {
@@ -111,7 +112,7 @@ fn part2(w: &Walk) -> u64 with Panic {
 
 fn main() -> ExitCode with Sys, Env, Alloc, Panic, Stdout, Stderr {
     let b = with Blocking { input(&cwd().expect("cannot open the working directory"), 2) };
-    solve(2, b, walk, part1, part2)
+    with ToStderr(log_level()) { solve(2, b, walk, part1, part2) }
 }
 
 fn program(b: &[u8]) -> Walk with Panic {

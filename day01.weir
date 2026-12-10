@@ -1,7 +1,8 @@
 //! Day 1: Dusty Shed. https://adventofcode.com/2026/day/1
 use std::buf::{Buf};
 use std::fs::{Blocking, cwd};
-use aoc::{Never, input, solve};
+use std::log::{ToStderr};
+use aoc::{Never, input, log_level, solve};
 
 struct Pick: copy {
     count: u32,
@@ -93,5 +94,5 @@ fn part2(e: &Extremes) -> Int with Panic {
 
 fn main() -> ExitCode with Sys, Env, Alloc, Panic, Stdout, Stderr {
     let b = with Blocking { input(&cwd().expect("cannot open the working directory"), 1) };
-    solve(1, b, extremes, part1, part2)
+    with ToStderr(log_level()) { solve(1, b, extremes, part1, part2) }
 }

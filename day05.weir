@@ -4,10 +4,11 @@ use std::bytes::{decimal_tail, parse_u64, split, split_once_str, strip_prefix, t
 use std::cmp::{DeriveEq, Eq};
 use std::debug::{Debug, DeriveDebug};
 use std::fs::{Blocking, cwd};
+use std::log::{ToStderr};
 use std::set::{HashSet};
 use std::string::{Display, Fmt};
 use std::test::{assert_eq, assert_err};
-use aoc::{input, solve};
+use aoc::{input, log_level, solve};
 
 // A button of the fancy microwave.
 enum Button: copy {
@@ -189,7 +190,7 @@ fn part2(buttons: &Buf<Button>) -> u64 with Alloc, Panic {
 
 fn main() -> ExitCode with Sys, Env, Alloc, Panic, Stdout, Stderr {
     let b = with Blocking { input(&cwd().expect("cannot open the working directory"), 5) };
-    solve(5, b, buttons, part1, part2)
+    with ToStderr(log_level()) { solve(5, b, buttons, part1, part2) }
 }
 
 const EXAMPLE: &[u8] = b"[9] [*9] [/2] [1->9] [oct] [bksp]\n";

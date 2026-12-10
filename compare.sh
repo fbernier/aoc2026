@@ -61,10 +61,12 @@ fn main() -> ExitCode with Sys, Env, Alloc, Panic, Stdout {
     let b = with Blocking { input(&cwd().expect("cwd"), $day) }.expect("input");
     let rounds = std::env::arg(1).expect("rounds").as_bytes().parse_int().expect("a number");
     let acc: usize = 0;
-    for _ in 0..rounds {
-        let t = $p(&b[..]).ok().expect("parse");
-        acc +%= f"{$a(&t)}{$b(&t)}".byte_len()
-    }
+    with std::log::Discard {
+        for _ in 0..rounds {
+            let t = $p(&b[..]).ok().expect("parse");
+            acc +%= f"{$a(&t)}{$b(&t)}".byte_len()
+        }
+    };
     std::string::println(&f"{acc}");
     ExitCode::SUCCESS
 }
