@@ -39,4 +39,5 @@ and the differences, and `./compare.sh` measures them again.
 cargo run --release --manifest-path rust/Cargo.toml --bin day07   # from the repository root
 cargo test --release --manifest-path rust/Cargo.toml
 ./compare.sh                                                      # both languages, every day
+./compare.sh 10                                                   # one day (or several)
 ```

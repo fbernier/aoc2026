@@ -2,10 +2,30 @@
 # Times every day in Weir and in Rust (rust/), and counts their lines, as COMPARISON.md reports.
 # Each language runs a harness in which `main` parses the input and answers both parts `rounds`
 # times, formatting the answers each time so nothing is optimised away; the time per round is
-# hyperfine's mean over the rounds. Usage: ./compare.sh [seconds per run, default 0.3]
+# hyperfine's mean over the rounds.
+# Usage: ./compare.sh [-t seconds per run, default 0.3] [day ...], every day when none is named.
 set -eu
 cd "$(dirname "$0")"
-budget=${1:-0.3}
+budget=0.3
+while getopts t: o; do
+    case $o in
+    t) budget=$OPTARG ;;
+    *) exit 2 ;;
+    esac
+done
+shift $((OPTIND - 1))
+if [ $# -eq 0 ]; then
+    set -- day[0-9][0-9].weir
+else
+    days=
+    for day in "$@"; do
+        case $day in '' | *[!0-9]*) echo "not a day: $day" >&2 && exit 2 ;; esac
+        f=$(printf 'day%02d.weir' "$day")
+        [ -f "$f" ] || { echo "no $f" >&2; exit 2; }
+        days="$days $f"
+    done
+    set -- $days
+fi
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp" bench[0-9][0-9].weir' EXIT
 
@@ -23,7 +43,7 @@ loc() {
 
 echo "| day | Weir µs/solve | Rust µs/solve | Rust/Weir | Weir LOC (+tests) | Rust LOC (+tests) |"
 echo "|---|---:|---:|---:|---:|---:|"
-for f in day[0-9][0-9].weir; do
+for f in "$@"; do
     d=${f%.weir}
     n=${d#day}
     day=$(echo "$n" | sed 's/^0//')
