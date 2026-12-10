@@ -353,55 +353,142 @@ fn pair(walks: &[Walk], first: usize, second: usize) -> Pair {
     }
 }
 
-/// No count of instructions: what `bound` answers for robots that never come home together,
-/// and what a search holds for a place it has not reached.
+/// No count of instructions: what a bound answers for robots that never come home together.
 const NEVER: u32 = u32::MAX;
 
 /// The most places a search keeps a table over, for two robots: their search sees a good part
 /// of them, where three robots' sees a few thousand.
 const DENSE: u64 = 1 << 22;
 
-/// The fewest instructions found to each place, by its number: a table over all of them when
-/// the search sees enough of them, else a hash map of those it reaches. `NEVER` where none is
-/// found, 0 for a place that never comes home, as no path improves on that.
-enum Seen {
-    Table(Vec<u32>),
-    Map(HashMap<u64, u32>),
+/// The fewest instructions a search has found to each place, by the place's number.
+trait Visited {
+    /// Records `g` instructions to place `s` unless as few are known; whether it did.
+    fn improve(&mut self, s: u64, g: u32) -> bool;
+    /// Marks place `s` as one that never comes home, which no path improves on.
+    fn close(&mut self, s: u64);
 }
 
-impl Seen {
-    fn slot(&mut self, s: u64) -> &mut u32 {
-        match self {
-            Seen::Table(t) => &mut t[s as usize],
-            Seen::Map(m) => m.entry(s).or_insert(NEVER),
+/// A table over every place, `NEVER` where none is found yet.
+impl Visited for Vec<u32> {
+    fn improve(&mut self, s: u64, g: u32) -> bool {
+        let b = &mut self[s as usize];
+        let better = g < *b;
+        if better {
+            *b = g;
         }
+        better
+    }
+    fn close(&mut self, s: u64) {
+        self[s as usize] = 0;
     }
 }
 
-/// The fewest instructions that robots on the tiles `at` may yet need: the most that any one of
-/// them, or any two together, need; `NEVER` when two of them never come home together.
-fn bound(walks: &[Walk], pairs: &[Pair], at: &[usize]) -> u32 {
-    let mut h = walks
-        .iter()
-        .zip(at)
-        .map(|(w, &c)| w.far[c])
-        .max()
-        .unwrap_or(0);
-    for p in pairs {
-        match p.steps[at[p.first] * p.width + at[p.second]] {
-            STUCK => return NEVER,
-            d => h = h.max(u32::from(d)),
+/// A hash map of the places reached.
+impl Visited for HashMap<u64, u32> {
+    fn improve(&mut self, s: u64, g: u32) -> bool {
+        let b = self.entry(s).or_insert(NEVER);
+        let better = g < *b;
+        if better {
+            *b = g;
+        }
+        better
+    }
+    fn close(&mut self, s: u64) {
+        self.insert(s, 0);
+    }
+}
+
+/// The fewest instructions that robots on the tiles `at` may yet need: never more than they do.
+trait Bound {
+    fn bound(&self, at: &[usize]) -> u32;
+}
+
+/// What the robot that needs most needs alone.
+struct Alone<'a>(&'a [Walk]);
+
+impl Bound for Alone<'_> {
+    fn bound(&self, at: &[usize]) -> u32 {
+        self.0
+            .iter()
+            .zip(at)
+            .map(|(w, &c)| w.far[c])
+            .max()
+            .unwrap_or(0)
+    }
+}
+
+/// What the two robots that need most together need, no less than either alone; `NEVER` when
+/// two of them never come home together.
+struct Pairs<'a>(&'a [Pair]);
+
+impl Bound for Pairs<'_> {
+    fn bound(&self, at: &[usize]) -> u32 {
+        let mut h = 0;
+        for p in self.0 {
+            match p.steps[at[p.first] * p.width + at[p.second]] {
+                STUCK => return NEVER,
+                d => h = h.max(u32::from(d)),
+            }
+        }
+        h
+    }
+}
+
+/// The fewest broadcast instructions that bring the robots of `walks`, from their first tiles,
+/// to shelters at once; `None` when none do. An A* search over where all the robots stand, with
+/// a bucket for each bound on the instructions in all.
+fn search(walks: &[Walk], best: &mut impl Visited, bound: impl Bound) -> Option<u32> {
+    let (mut here, mut at) = (vec![0; walks.len()], vec![0; walks.len()]);
+    let h = bound.bound(&at);
+    if h == NEVER {
+        return None;
+    }
+    // `buckets[f]`: the places reached in `g` instructions, with `g`, that need `f` in all.
+    let mut buckets: Vec<Vec<(u64, u32)>> = vec![Vec::new(); h as usize + 1];
+    buckets[h as usize].push((0, 0));
+    best.improve(0, 0);
+    let mut f = h as usize;
+    while f < buckets.len() {
+        // A place whose path has since been bettered comes out again, and leads nowhere new.
+        let Some((s, g)) = buckets[f].pop() else {
+            f += 1;
+            continue;
+        };
+        if g as usize == f {
+            return Some(g);
+        }
+        for (c, w) in here.iter_mut().zip(walks) {
+            *c = w.at(s);
+        }
+        for k in 0..4 {
+            let mut t = 0;
+            for ((a, &c), w) in at.iter_mut().zip(&here).zip(walks) {
+                let n = w.next[4 * c + k];
+                *a = n as usize;
+                t += u64::from(n) * w.radix;
+            }
+            if t == s || !best.improve(t, g + 1) {
+                continue;
+            }
+            let h = bound.bound(&at);
+            if h == NEVER {
+                best.close(t);
+                continue;
+            }
+            let ft = (g + 1 + h) as usize;
+            if buckets.len() <= ft {
+                buckets.resize_with(ft + 1, Vec::new);
+            }
+            buckets[ft].push((t, g + 1));
         }
     }
-    h
+    None
 }
 
 /// The fewest broadcast instructions that bring every robot of `r` to a shelter at once; `None`
 /// when no sequence does, when robots share a compartment, or when there are more than 2⁶⁴
-/// places. An A* search over where all the robots stand, with a bucket for each bound on the
-/// instructions in all. The bound is what each robot needs, and with three robots or more what
-/// each pair of them needs; for two robots that pair's table is the whole space, of which the
-/// search sees a fraction.
+/// places. Three robots or more are bounded by what each pair of them needs; for two robots
+/// that pair's table is the whole space, of which the search sees a good part, kept in a table.
 fn broadcast(r: &Region) -> Option<i64> {
     let mut local = vec![UNSEEN; r.tiles.len()];
     let mut walks = Vec::with_capacity(r.robots.len());
@@ -411,69 +498,20 @@ fn broadcast(r: &Region) -> Option<i64> {
         places = places.checked_mul(w.far.len() as u64)?;
         walks.push(w);
     }
-    let mut pairs = Vec::new();
-    if walks.len() > 2 {
+    let g = if walks.len() > 2 {
+        let mut pairs = Vec::new();
         for i in 0..walks.len() {
             for j in i + 1..walks.len() {
                 pairs.push(pair(&walks, i, j));
             }
         }
-    }
-    let (mut here, mut at) = (vec![0; walks.len()], vec![0; walks.len()]);
-    let h = bound(&walks, &pairs, &at);
-    if h == NEVER {
-        return None;
-    }
-    // `buckets[f]`: the places reached in `g` instructions, with `g`, that need `f` in all.
-    let mut buckets: Vec<Vec<(u64, u32)>> = vec![Vec::new(); h as usize + 1];
-    buckets[h as usize].push((0, 0));
-    let mut best = if walks.len() <= 2 && places <= DENSE {
-        Seen::Table(vec![NEVER; places as usize])
+        search(&walks, &mut HashMap::new(), Pairs(&pairs))
+    } else if places <= DENSE {
+        search(&walks, &mut vec![NEVER; places as usize], Alone(&walks))
     } else {
-        Seen::Map(HashMap::new())
+        search(&walks, &mut HashMap::new(), Alone(&walks))
     };
-    *best.slot(0) = 0;
-    let mut f = h as usize;
-    while f < buckets.len() {
-        // A place whose path has since been bettered comes out again, and leads nowhere new.
-        let Some((s, g)) = buckets[f].pop() else {
-            f += 1;
-            continue;
-        };
-        if g as usize == f {
-            return Some(i64::from(g));
-        }
-        for (c, w) in here.iter_mut().zip(&walks) {
-            *c = w.at(s);
-        }
-        for k in 0..4 {
-            let mut t = 0;
-            for ((a, &c), w) in at.iter_mut().zip(&here).zip(&walks) {
-                let n = w.next[4 * c + k];
-                *a = n as usize;
-                t += u64::from(n) * w.radix;
-            }
-            if t == s {
-                continue;
-            }
-            let seen = best.slot(t);
-            if *seen <= g + 1 {
-                continue;
-            }
-            let h = bound(&walks, &pairs, &at);
-            if h == NEVER {
-                *seen = 0;
-                continue;
-            }
-            *seen = g + 1;
-            let ft = (g + 1 + h) as usize;
-            if buckets.len() <= ft {
-                buckets.resize_with(ft + 1, Vec::new);
-            }
-            buckets[ft].push((t, g + 1));
-        }
-    }
-    None
+    Some(i64::from(g?))
 }
 
 fn part2(rs: &[Region]) -> i64 {
@@ -539,18 +577,28 @@ mod tests {
     /// The first region of the example with its third robot walled off.
     const TWO: &str = "#############\n#@#...#@....#\n#.#.#.#.###.#\n#...#.#.#.#.#\n#.#####.#.#.#\n#....S#...#S#\n#############\n";
 
+    /// Two robots' search finds what their pair's table says, whichever store and bound it runs
+    /// under.
     #[test]
-    fn search_agrees_with_pair_table() {
+    fn every_store_and_bound_agree() {
         let rs = regions(TWO).expect("a map");
         let r = &rs[0];
         let mut local = vec![UNSEEN; r.tiles.len()];
-        let walks: Vec<Walk> = r
-            .robots
-            .iter()
-            .map(|&i| r.walk(i, 1, &mut local).expect("a compartment"))
-            .collect();
-        let p = pair(&walks, 0, 1);
-        assert_eq!(broadcast(r), Some(i64::from(p.steps[0])));
+        let a = r.walk(r.robots[0], 1, &mut local).expect("a compartment");
+        let b = r
+            .walk(r.robots[1], a.far.len() as u64, &mut local)
+            .expect("a compartment");
+        let places = a.far.len() * b.far.len();
+        let walks = [a, b];
+        let pairs = [pair(&walks, 0, 1)];
+        let exact = Some(u32::from(pairs[0].steps[0]));
+        assert_eq!(
+            search(&walks, &mut vec![NEVER; places], Alone(&walks)),
+            exact
+        );
+        assert_eq!(search(&walks, &mut HashMap::new(), Alone(&walks)), exact);
+        assert_eq!(search(&walks, &mut HashMap::new(), Pairs(&pairs)), exact);
+        assert_eq!(broadcast(r), exact.map(i64::from));
     }
 
     #[test]

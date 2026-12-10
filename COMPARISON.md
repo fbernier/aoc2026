@@ -20,20 +20,20 @@ by their tools: `weir fmt` and `rustfmt` with its defaults.
 
 | day | Weir µs/solve | Rust µs/solve | Rust/Weir | Weir LOC (+tests) | Rust LOC (+tests) |
 |---|---:|---:|---:|---:|---:|
-| 1 | 5.08 | 11.10 | 2.19× | 80 (+0) | 85 (+0) |
-| 2 | 0.87 | 0.98 | 1.13× | 85 (+62) | 84 (+66) |
-| 3 | 1078.88 | 1134.40 | 1.05× | 107 (+87) | 112 (+112) |
-| 4 | 235.58 | 235.38 | 1.00× | 73 (+56) | 68 (+61) |
-| 5 | 407.81 | 657.78 | 1.61× | 155 (+26) | 159 (+30) |
-| 6 | 29.94 | 39.69 | 1.33× | 181 (+51) | 229 (+59) |
-| 7 | 124.94 | 159.43 | 1.28× | 206 (+35) | 221 (+46) |
-| 8 | 0.38 | 0.38 | 1.00× | 86 (+28) | 93 (+50) |
-| 9 | 689.72 | 571.52 | 0.83× | 207 (+19) | 210 (+24) |
-| 10 | 10463.69 | 9638.02 | 0.92× | 379 (+63) | 409 (+71) |
-| **all** | | | | **1559 (+427)** | **1670 (+519)** |
+| 1 | 4.80 | 10.65 | 2.22× | 81 (+0) | 85 (+0) |
+| 2 | 0.88 | 0.99 | 1.12× | 86 (+62) | 84 (+66) |
+| 3 | 1086.68 | 1144.38 | 1.05× | 108 (+87) | 112 (+112) |
+| 4 | 236.45 | 235.15 | 0.99× | 74 (+56) | 68 (+61) |
+| 5 | 413.48 | 670.42 | 1.62× | 156 (+26) | 159 (+30) |
+| 6 | 27.76 | 37.34 | 1.35× | 185 (+51) | 229 (+59) |
+| 7 | 124.18 | 154.45 | 1.24× | 207 (+35) | 221 (+46) |
+| 8 | 0.37 | 0.38 | 1.03× | 87 (+28) | 93 (+50) |
+| 9 | 682.10 | 580.43 | 0.85× | 216 (+26) | 222 (+31) |
+| 10 | 10401.29 | 9292.93 | 0.89× | 410 (+78) | 437 (+79) |
+| **all** | | | | **1610 (+449)** | **1710 (+534)** |
 
 `./compare.sh 10` measures one day, `-t 1` gives each run a second instead of 0.3. Whole
-programs: a Weir binary is 141–175 KB, a stripped Rust one 347–380 KB. Day 7 runs end to end,
+programs: a Weir binary is 142–188 KB, a stripped Rust one 347–394 KB. Day 7 runs end to end,
 startup and file read included, in 556 µs against Rust's 609 µs.
 
 ## Where the time goes, day by day
@@ -86,23 +86,27 @@ startup and file read included, in 556 µs against Rust's 609 µs.
   by maze distance, the Hungarian algorithm over one breadth-first search per robot. Part 2 is a
   search over where all the robots stand; a breadth-first one took 66 s, most of it the 170
   million places of the twelve-robot region. A* with a bucket per bound, bounded by the most any
-  two robots need together (a table per pair, searched back from the shelters), sees 4,000
-  places across the four regions of three robots or more. The region of two robots in
-  1,100-tile mazes has no use for its pair table, which is the whole space; bounded by each
-  robot alone, its search sees 132,000 of 1.27 million places, kept in a flat table where a
-  hash map took 45% longer. That region is 7.4 ms of Weir's 10.5 and 6.7 ms of Rust's 9.6; the
-  other four are within 6% of each other, SipHash and rapidhash alike on maps of a few thousand
-  places. The gap is one std routine: 9.4% of Weir's profile is `Buf::resize` filling the 5 MB
-  table, which clones and pushes each element, where Rust's `vec![NEVER; n]` is a vectorised
-  fill.
+  two robots need together (a table per pair, searched back from the shelters), expands 1,739
+  places across the four regions of three robots or more (`AOC_LOG=debug ./day10` prints each
+  region's count). The region of two robots in 1,100-tile mazes has no use for its pair table,
+  which is the whole space; bounded by each robot alone, its search expands 143,858 places of
+  1.27 million, kept in a flat table where a hash map took 45% longer. Which table and which
+  bound is chosen once per region: in Weir by installing handlers of two effects, `Visited` and
+  `Bound`, around one `search`, in Rust by calling one `search` generic over two traits. Both
+  compile one instance per choice, and against the first version, which matched on an enum of
+  the two tables for every place reached, that took Weir from 10.9 ms to 10.4 and Rust from 10.0
+  to 9.3 (both measured back to back, `-t 1`). The two-robot region is about 70% of either. The
+  gap that remains is mostly one std routine: 9.4% of Weir's profile is `Buf::resize` filling
+  the 5 MB table, which clones and pushes each element, where Rust's `vec![NEVER; n]` is a
+  vectorised fill.
 
 The pattern: wherever the time is a tight loop over plain data (days 2–4), the two are within
 15%; wherever it is std's text and hashing (days 5–7), Weir's std is tuned for this kind of
 input and Rust's defaults are not. Rust closes most of that gap with crates (`ahash` or
 `rustc-hash`, `itoa`, `memchr::memmem`), which these std-only versions do not use. Day 8's one
 std call that matters is arithmetic, and there Rust's std is the tuned one, by 5%. Day 9 is
-plain data, yet Rust is 16% ahead, all of it in part 2's path joining; day 10's 8% is Weir's
-`Buf::resize`.
+plain data, yet Rust is 15% ahead, all of it in part 2's path joining; day 10's 11% is mostly
+Weir's `Buf::resize`.
 
 ## What reads differently
 
@@ -111,6 +115,18 @@ plain data, yet Rust is 16% ahead, all of it in part 2's path joining; day 10's 
 - **Rows say what a function does.** `fn part2(m: &Map) -> Point with Alloc, Panic` states that it
   allocates and may panic; a Rust signature says neither. `main` picks the handlers
   (`with Blocking { input(…) }`), so a parser never names a file system.
+- **Failure is an effect.** Days 6 and 9 throw where a step cannot go on: `wire`, `connect`,
+  `join` and `settle` have `Throw<BadManual>` or `Throw<NoLoop>` in their rows and answer
+  nothing, so each call reads as a statement (`c.join(i, j, &mut todo)`), and the one caller
+  that wants a value turns it back with `catch` (day 6's `grid`, day 9's `part2`). The Rust
+  counterpart is `Result<(), NoLoop>`, with a `?` on every call and an `Ok(())` at every exit.
+- **Logging is std's, and the caller picks the sink.** A part may report through `std::log`'s
+  `Log` (day 10's search logs what each region took); `main` installs `ToStderr` at the level
+  `AOC_LOG` names, the benchmark harness and the tests `Discard`. Rust's std has no logging
+  facade (that is the `log` crate), so the Rust versions report nothing. Day 10's choice of
+  table and bound is a pair of effects in Weir and a pair of traits in Rust, and the two read
+  alike: both are compiled once per choice, and Weir's `search` calls `improve(t, g)` where
+  Rust's takes `best` and `bound` as parameters.
 - **Indexes are proved, not checked.** `for i in 0..b.len()` makes `b[i]` free of a bounds test,
   and a helper's `ensures` carries a range to its callers (day 2's
   `steps_to … ensures 1 <= result, result <= 6`). Rust checks at run time and leaves LLVM to
@@ -130,8 +146,8 @@ plain data, yet Rust is 16% ahead, all of it in part 2's path joining; day 10's 
 - **Seeded randomness in std.** Day 3's randomised test uses `std::rand::Xoshiro`; the Rust test
   carries its own SplitMix64, since std has no seeded generator.
 - **Conversions name what they do.** Day 10's Weir widens with `usize::from(c)` of a `u32` and
-  narrows with `wrap::<…>()` four times, each where the value is known to fit; its Rust writes
-  `as` 17 times, which reads the same whether it widens or cuts.
+  narrows with `wrap::<…>()` five times, each where the value is known to fit; its Rust writes
+  `as` 19 times, which reads the same whether it widens or cuts.
 - **Smaller binaries**, a third to half the size of a stripped Rust one.
 
 ### Where Rust is better
@@ -170,10 +186,13 @@ plain data, yet Rust is 16% ahead, all of it in part 2's path joining; day 10's 
 - **Maturity.** Error messages, IDE support and crates are Rust's to lose; Weir's checker
   diagnostics are good (each names its rule and a fix), but the language changes under the
   code, as day 2 shows, and day 9 began by re-blessing `aoc.iface` after a compiler rebuild.
+  Day 10's handlers met two rules with no Rust counterpart, each named by its error: an
+  operation whose handler may allocate is declared `fallible`, and a handler field written by
+  index is declared `mut` while one written through a method call is not.
 
 ### Lines of code
 
-The totals are within 8% (1559 against 1670). Most of Rust's extra lines are `rustfmt` laying a
+The totals are within 7% (1610 against 1710). Most of Rust's extra lines are `rustfmt` laying a
 struct literal over several lines once it passes its small default width (`Point { x, y }`
 literals in days 6 and 7, `BadMap::NotGround` in day 3); Weir's formatter keeps them on one.
 Weir spends lines on what Rust derives (`impl Clone for Point = CopyClone;`,
