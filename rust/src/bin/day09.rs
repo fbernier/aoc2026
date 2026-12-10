@@ -169,6 +169,17 @@ fn board(input: &str) -> Result<Board, BadBoard> {
     Ok(b)
 }
 
+/// Why the rules leave no single loop through every trace.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum NoLoop {
+    /// A tile that cannot connect to exactly two sides.
+    Contradiction,
+    /// A connection that closes a loop leaving traces out.
+    ShortLoop,
+    /// Sides that neither rule settles.
+    Unsettled,
+}
+
 /// The board on its way to one loop through every trace: each run of connected traces is a
 /// path, and `end` names, for each tile at an end of one, the tile at its other end.
 struct Circuit {
@@ -181,9 +192,9 @@ struct Circuit {
 
 impl Circuit {
     /// `board` repaired to one loop through every trace, when the rule of two and the rule
-    /// against closing a loop early settle every side; `None` when they do not, or when the
+    /// against closing a loop early settle every side; why not when they do not, or when the
     /// board breaks either.
-    fn repair(board: &Board) -> Option<Board> {
+    fn repair(board: &Board) -> Result<Board, NoLoop> {
         let mut c = Circuit {
             board: board.clone(),
             end: (0..board.links.len()).collect(),
@@ -200,22 +211,28 @@ impl Circuit {
             }
         }
         c.settle(todo)?;
-        (c.made == c.tiles).then_some(c.board)
+        if c.made != c.tiles {
+            return Err(NoLoop::Unsettled);
+        }
+        Ok(c.board)
     }
 
     /// Records the connection of tiles `a` and `b`, ends of two paths; when that leaves the
     /// joined path's ends side by side, they may not connect, unless that closes the loop.
-    /// `None` when the connection closes a loop that leaves traces out.
-    fn join(&mut self, a: usize, b: usize, todo: &mut Vec<usize>) -> Option<()> {
+    /// `ShortLoop` when the connection closes a loop that leaves traces out.
+    fn join(&mut self, a: usize, b: usize, todo: &mut Vec<usize>) -> Result<(), NoLoop> {
         self.made += 1;
         let (ea, eb) = (self.end[a], self.end[b]);
         if ea == b {
-            return (self.made == self.tiles).then_some(());
+            if self.made != self.tiles {
+                return Err(NoLoop::ShortLoop);
+            }
+            return Ok(());
         }
         self.end[ea] = eb;
         self.end[eb] = ea;
         if self.made + 1 == self.tiles {
-            return Some(());
+            return Ok(());
         }
         let l = self.board.links[ea];
         for k in 0..4 {
@@ -224,13 +241,13 @@ impl Circuit {
                 todo.extend([ea, eb]);
             }
         }
-        Some(())
+        Ok(())
     }
 
     /// Settles what the rule of two and the paths' ends force, from the tiles in `todo` on.
-    fn settle(&mut self, mut todo: Vec<usize>) -> Option<()> {
+    fn settle(&mut self, mut todo: Vec<usize>) -> Result<(), NoLoop> {
         while let Some(i) = todo.pop() {
-            let set = forced(self.board.links[i])?;
+            let set = forced(self.board.links[i]).ok_or(NoLoop::Contradiction)?;
             for k in (0..4).filter(|&k| set & side(k) != 0) {
                 let j = self.board.set(i, k, set & 15 != 0);
                 todo.push(j);
@@ -239,7 +256,7 @@ impl Circuit {
                 }
             }
         }
-        Some(())
+        Ok(())
     }
 }
 
@@ -294,5 +311,13 @@ mod tests {
         assert_eq!(board("...\n..\n").unwrap_err(), Ragged(1));
         assert_eq!(board("-\n").unwrap_err(), Impossible(0, 0));
         assert_eq!(board(".#\n##\n").unwrap_err(), Impossible(0, 0));
+    }
+
+    #[test]
+    fn says_why_no_loop() {
+        let two_loops = board("F7F7\nLJLJ\n").expect("a board");
+        assert_eq!(Circuit::repair(&two_loops).err(), Some(NoLoop::ShortLoop));
+        let open = board("....\n....\n....\n....\n").expect("a board");
+        assert_eq!(Circuit::repair(&open).err(), Some(NoLoop::Unsettled));
     }
 }

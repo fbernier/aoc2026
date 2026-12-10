@@ -5,9 +5,11 @@ use std::clone::{Clone, DeriveClone};
 use std::cmp::{DeriveEq, Eq};
 use std::debug::{Debug, DeriveDebug};
 use std::fs::{Blocking, cwd};
+use std::log::{ToStderr};
+use std::result::{catch};
 use std::string::{Display, Fmt};
 use std::test::{assert_eq, assert_err};
-use aoc::{input, solve};
+use aoc::{input, log_level, solve};
 
 // The sides a trace may connect to: side `k` is bit `1 << k`, north, east, south and west.
 const N: u8 = 1;
@@ -167,6 +169,20 @@ fn board(input: &[u8]) -> Result<Board, BadBoard> with Alloc, Panic {
     Ok(b)
 }
 
+// Why the rules leave no single loop through every trace.
+enum NoLoop: copy {
+    // A tile that cannot connect to exactly two sides.
+    Contradiction,
+    // A connection that closes a loop leaving traces out.
+    ShortLoop,
+    // Sides that neither rule settles.
+    Unsettled,
+}
+
+impl Eq for NoLoop = DeriveEq;
+
+impl Debug for NoLoop = DeriveDebug;
+
 // The board on its way to one loop through every trace: each run of connected traces is a path,
 // and `end` names, for each tile at an end of one, the tile at its other end. `made` counts the
 // connections made, `tiles` the tiles to make them through.
@@ -179,9 +195,9 @@ struct Circuit {
 
 impl Circuit {
     // `board` repaired to one loop through every trace, when the rule of two and the rule
-    // against closing a loop early settle every side; `None` when they do not, or when the board
-    // breaks either.
-    fn repair(board: &Board) -> Option<Board> with Alloc, Panic {
+    // against closing a loop early settle every side; throws why not when they do not, or when
+    // the board breaks either.
+    fn repair(board: &Board) -> Board with Throw<NoLoop>, Alloc, Panic {
         let n = board.links.len();
         let end: Buf<usize> = Buf::with_capacity(n);
         let tiles: usize = 0;
@@ -195,28 +211,29 @@ impl Circuit {
             for k in 1..3u8 {
                 if c.board.links[i] & side(k) & 15 != 0 {
                     let j = c.board.beside(i, k);
-                    c.join(i, j, &mut todo)?
+                    c.join(i, j, &mut todo)
                 }
             }
         }
-        c.settle(todo)?;
+        c.settle(todo);
         let Circuit { board, made, tiles, .. } = c;
-        if made == tiles { Some(board) } else { None }
+        if made != tiles { throw(Unsettled) };
+        board
     }
 
     // Records the connection of tiles `a` and `b`, ends of two paths; when that leaves the joined
-    // path's ends side by side, they may not connect, unless that closes the loop. `None` when
+    // path's ends side by side, they may not connect, unless that closes the loop. Throws when
     // the connection closes a loop that leaves traces out.
-    fn join(&mut self, a: usize, b: usize, todo: &mut Buf<usize>) -> Option<Unit> with
-        Alloc,
-        Panic,
-    {
+    fn join(&mut self, a: usize, b: usize, todo: &mut Buf<usize>) with Throw<NoLoop>, Alloc, Panic {
         self.made += 1;
         let (ea, eb) = (self.end[a], self.end[b]);
-        if ea == b { return if self.made == self.tiles { Some(()) } else { None } };
+        if ea == b {
+            if self.made != self.tiles { throw(ShortLoop) };
+            return
+        };
         self.end[ea] = eb;
         self.end[eb] = ea;
-        if self.made + 1 == self.tiles { return Some(()) };
+        if self.made + 1 == self.tiles { return };
         let l = self.board.links[ea];
         for k in 0..4u8 {
             if l & side(k) == 0 && self.board.beside(ea, k) == eb {
@@ -225,21 +242,19 @@ impl Circuit {
                 todo.push(eb)
             }
         }
-        Some(())
     }
 
     // Settles what the rule of two and the paths' ends force, from the tiles in `todo` on.
-    fn settle(&mut self, todo: Buf<usize>) -> Option<Unit> with Alloc, Panic {
+    fn settle(&mut self, todo: Buf<usize>) with Throw<NoLoop>, Alloc, Panic {
         while let Some(i) = todo.pop() {
-            let set = forced(self.board.links[i])?;
+            let set = forced(self.board.links[i]).ok_or(Contradiction)?;
             for k in 0..4u8 {
                 if set & side(k) == 0 { continue };
                 let j = self.board.set(i, k, set & 15 != 0);
                 todo.push(j);
-                if set & 15 != 0 { self.join(i, j, &mut todo)? }
+                if set & 15 != 0 { self.join(i, j, &mut todo) }
             }
         }
-        Some(())
     }
 }
 
@@ -262,12 +277,13 @@ fn part1(b: &Board) -> u64 with Panic {
 }
 
 fn part2(b: &Board) -> u64 with Alloc, Panic {
-    print_time(&Circuit::repair(b).expect("the rules leave no single loop through every trace"))
+    let repaired = catch(|| Circuit::repair(b));
+    print_time(&repaired.expect("the rules leave no single loop through every trace"))
 }
 
 fn main() -> ExitCode with Sys, Env, Alloc, Panic, Stdout, Stderr {
     let b = with Blocking { input(&cwd().expect("cannot open the working directory"), 9) };
-    solve(9, b, board, part1, part2)
+    with ToStderr(log_level()) { solve(9, b, board, part1, part2) }
 }
 
 const FIRST: &[u8] = b"...#..\n......\nF...F.\nL..7..\n......\n...#..\n";
@@ -291,4 +307,12 @@ fn rejects_bad_boards() with Alloc, Panic {
     assert_eq(assert_err(board(b"...\n..\n")), Ragged(1));
     assert_eq(assert_err(board(b"-\n")), Impossible(0, 0));
     assert_eq(assert_err(board(b".#\n##\n")), Impossible(0, 0));
+}
+
+#[test]
+fn says_why_no_loop() with Alloc, Panic {
+    let two_loops = board(b"F7F7\nLJLJ\n").expect("a board");
+    assert_eq(assert_err(catch(|| Circuit::repair(&two_loops))), ShortLoop);
+    let open = board(b"....\n....\n....\n....\n").expect("a board");
+    assert_eq(assert_err(catch(|| Circuit::repair(&open))), Unsettled);
 }

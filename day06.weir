@@ -5,9 +5,11 @@ use std::clone::{Clone, CopyClone};
 use std::cmp::{DeriveEq, Eq, max};
 use std::debug::{Debug, DeriveDebug};
 use std::fs::{Blocking, cwd};
+use std::log::{ToStderr};
+use std::result::{catch};
 use std::string::{Display, Fmt};
 use std::test::{assert_eq, assert_err};
-use aoc::{input, solve};
+use aoc::{input, log_level, solve};
 
 // A light as the manual wires it: the IDs of its neighbours are `to[..n]`, at most the four a
 // grid gives it, and `placed` says whether the unfolding has laid it down.
@@ -23,12 +25,12 @@ impl Light {
     // What stands at an ID the manual never names.
     const NONE: Light = Light { to: [0; 4], n: 0, placed: false };
 
-    // Wires this light to light `id`, unless it has four wires already.
-    fn wire(&mut self, id: u16) -> Option<Unit> with Panic {
-        if 4 <= self.n { return None };
+    // Wires this light to light `id`; throws `NotASquare` when it has four wires already, as no
+    // light of a grid has more.
+    fn wire(&mut self, id: u16) with Throw<BadManual>, Panic {
+        if 4 <= self.n { throw(NotASquare) };
         self.to[usize::from(self.n)] = id;
-        self.n += 1;
-        Some(())
+        self.n += 1
     }
 
     // Whether a wire runs from this light to light `id`.
@@ -116,10 +118,10 @@ fn id(line: &[u8], at: usize) -> Option<(u16, usize)> with Panic {
 }
 
 // Wires lights `a` and `b` to each other in the table of lights by ID, grown to hold both.
-fn connect(lights: &mut Buf<Light>, a: u16, b: u16) -> Option<Unit> with Alloc, Panic {
+fn connect(lights: &mut Buf<Light>, a: u16, b: u16) with Throw<BadManual>, Alloc, Panic {
     let top = usize::from(max(a, b));
     if lights.len() <= top { lights.resize(top + 1, Light::NONE) };
-    lights[usize::from(a)].wire(b)?;
+    lights[usize::from(a)].wire(b);
     lights[usize::from(b)].wire(a)
 }
 
@@ -165,7 +167,8 @@ fn unfold(lights: Buf<Light>) -> Option<Grid> with Alloc, Panic {
     Some(Grid { side, ids })
 }
 
-fn grid(input: &[u8]) -> Result<Grid, BadManual> with Alloc, Panic {
+// The lights of the manual by ID, each wired as it says.
+fn wires(input: &[u8]) -> Buf<Light> with Throw<BadManual>, Alloc, Panic {
     let lights: Buf<Light> = Buf::new();
     let number: usize = 0;
     // A line is read byte by byte: `split_once` and `split` load a 64-byte block for each field,
@@ -173,17 +176,21 @@ fn grid(input: &[u8]) -> Result<Grid, BadManual> with Alloc, Panic {
     for line in lines(input) {
         let bad = NotWires(number);
         let (a, at) = id(line, 0).ok_or(bad)?;
-        if at == line.len() || line[at] != b'-' { return Err(bad) };
+        if at == line.len() || line[at] != b'-' { throw(bad) };
         loop {
             let (b, end) = id(line, at + 1).ok_or(bad)?;
-            connect(&mut lights, a, b).ok_or(NotASquare)?;
+            connect(&mut lights, a, b);
             if end == line.len() { break };
-            if line[end] != b',' { return Err(bad) };
+            if line[end] != b',' { throw(bad) };
             at = end
         }
         number += 1
     }
-    unfold(lights).ok_or(NotASquare)
+    lights
+}
+
+fn grid(input: &[u8]) -> Result<Grid, BadManual> with Alloc, Panic {
+    catch(|| unfold(wires(input)).ok_or(NotASquare)?)
 }
 
 // The light in the middle of the grid.
@@ -244,7 +251,7 @@ fn part2(g: &Grid) -> Point with Panic {
 
 fn main() -> ExitCode with Sys, Env, Alloc, Panic, Stdout, Stderr {
     let b = with Blocking { input(&cwd().expect("cannot open the working directory"), 6) };
-    solve(6, b, grid, part1, part2)
+    with ToStderr(log_level()) { solve(6, b, grid, part1, part2) }
 }
 
 const EXAMPLE: &[u8] = b"7-8\n6-9,8\n1-4,6\n5-7,6,2\n9-2,4\n3-1\n8-3\n";
