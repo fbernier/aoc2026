@@ -1,0 +1,540 @@
+//! Day 10: Icy Expanse. https://adventofcode.com/2026/day/10
+use std::buf::{Buf};
+use std::bytes::{lines, split_once_str, trim};
+use std::cmp::{DeriveEq, Eq};
+use std::debug::{Debug, DeriveDebug};
+use std::fs::{Blocking, cwd};
+use std::map::{HashMap};
+use std::string::{Display, Fmt};
+use std::test::{assert_eq, assert_err};
+use aoc::{input, solve};
+
+// A region's map, row by row, ringed by a frame of crystal so that every open tile has four
+// neighbours: row `y`, column `x` is tile `(y + 1) * stride + x + 1`, `stride` the width plus 2.
+struct Region {
+    tiles: Buf<u8>,
+    stride: usize,
+    robots: Buf<usize>,
+    shelters: Buf<usize>,
+}
+
+impl Debug for Region = DeriveDebug;
+
+// Why the input is no map; regions, rows and columns count from 0.
+enum BadMap: copy {
+    // A byte that is no tile, at its region, row and column.
+    NotATile(usize, usize, usize, u8),
+    // A row of a region not as wide as the region's first.
+    Ragged(usize, usize),
+}
+
+impl Eq for BadMap = DeriveEq;
+
+impl Debug for BadMap = DeriveDebug;
+
+impl Display for BadMap {
+    fn fmt(&self) with Fmt {
+        match *self {
+            NotATile(k, y, x, c) => (&f"region {k}, row {y}, column {x}: '{char::from(c)}' is no tile").fmt(),
+            Ragged(k, y) => (&f"region {k}, row {y} is not as wide as the first").fmt(),
+        }
+    }
+}
+
+// Region `k`, from its rows.
+fn region(k: usize, text: &[u8]) -> Result<Region, BadMap> with Alloc, Panic {
+    let tiles: Buf<u8> = Buf::with_capacity(text.len() * 2);
+    let (robots, shelters): (Buf<usize>, Buf<usize>) = (Buf::new(), Buf::new());
+    let (width, y): (usize, usize) = (0, 0);
+    for line in lines(text) {
+        if y == 0 {
+            width = line.len();
+            tiles.resize(width + 2, b'#')
+        } else if line.len() != width {
+            return Err(Ragged(k, y))
+        };
+        tiles.push(b'#');
+        for x in 0..line.len() {
+            match line[x] {
+                b'#' | b'.' => {},
+                b'@' => robots.push(tiles.len()),
+                b'S' => shelters.push(tiles.len()),
+                c => return Err(NotATile(k, y, x, c)),
+            };
+            tiles.push(line[x])
+        }
+        tiles.push(b'#');
+        y += 1
+    }
+    tiles.resize(tiles.len() + width + 2, b'#');
+    Ok(Region { tiles, stride: width + 2, robots, shelters })
+}
+
+// Every region of the input, in order: blank lines part them.
+fn regions(input: &[u8]) -> Result<Buf<Region>, BadMap> with Alloc, Panic {
+    let out: Buf<Region> = Buf::new();
+    let rest = trim(input);
+    while let Some((head, tail)) = split_once_str(rest, b"\n\n") {
+        out.push(region(out.len(), head)?);
+        rest = tail
+    }
+    out.push(region(out.len(), rest)?);
+    Ok(out)
+}
+
+// A distance no path has: the tile was not reached.
+const UNSEEN: u32 = u32::MAX;
+
+impl Region {
+    // The tiles beside tile `i`: north, east, south and west.
+    fn around(&self, i: usize) -> [usize; 4] with Panic {
+        [i - self.stride, i + 1, i + self.stride, i - 1]
+    }
+
+    // Steps from tile `from` to every tile it reaches, `UNSEEN` for the others, into `dist`, by a
+    // breadth-first search that ends once every shelter is reached; `queue` is its scratch.
+    fn steps(&self, from: usize, dist: &mut Buf<u32>, queue: &mut Buf<usize>) with Alloc, Panic {
+        dist.fill(UNSEEN);
+        queue.clear();
+        dist[from] = 0;
+        queue.push(from);
+        let (head, found): (usize, usize) = (0, 0);
+        while head < queue.len() && found < self.shelters.len() {
+            let i = queue[head];
+            head += 1;
+            let d = dist[i] + 1;
+            for j in self.around(i).iter().copied() {
+                if self.tiles[j] == b'#' || dist[j] != UNSEEN { continue };
+                dist[j] = d;
+                queue.push(j);
+                if self.tiles[j] == b'S' { found += 1 }
+            }
+        }
+    }
+
+    // The steps from each robot to each shelter, robot by robot: `UNREACHABLE` where none lead.
+    fn costs(&self) -> Buf<Int> with Alloc, Panic {
+        let dist: Buf<u32> = Buf::new();
+        dist.resize(self.tiles.len(), UNSEEN);
+        let queue: Buf<usize> = Buf::with_capacity(self.tiles.len());
+        let out: Buf<Int> = Buf::with_capacity(self.robots.len() * self.shelters.len());
+        for r in &self.robots {
+            self.steps(*r, &mut dist, &mut queue);
+            for s in &self.shelters {
+                let d = dist[*s];
+                out.push(if d == UNSEEN { UNREACHABLE } else { Int::from(d) })
+            }
+        }
+        out
+    }
+}
+
+// The cost of a robot that cannot reach a shelter: more than all reachable ones together.
+const UNREACHABLE: Int = 1 << 40;
+
+// The least total cost of giving each of the `n` rows of `cost`, row-major with `m` columns, a
+// column of its own, `n <= m`: the Hungarian algorithm, with potentials, in O(n²m).
+fn assign(cost: &Buf<Int>, n: usize, m: usize) -> Int with Alloc, Panic {
+    // Rows and columns count from 1 here; column 0 holds the row being placed.
+    let (u, v): (Buf<Int>, Buf<Int>) = (Buf::new(), Buf::new());
+    u.resize(n + 1, 0);
+    v.resize(m + 1, 0);
+    let (owner, way): (Buf<usize>, Buf<usize>) = (Buf::new(), Buf::new());
+    owner.resize(m + 1, 0);
+    way.resize(m + 1, 0);
+    let slack: Buf<Int> = Buf::new();
+    slack.resize(m + 1, 0);
+    let used: Buf<Bool> = Buf::new();
+    used.resize(m + 1, false);
+    for i in 1..n + 1 {
+        owner[0] = i;
+        slack.fill(Int::MAX);
+        used.fill(false);
+        let j0: usize = 0;
+        while owner[j0] != 0 {
+            used[j0] = true;
+            let i0 = owner[j0];
+            let (delta, j1): (Int, usize) = (Int::MAX, 0);
+            for j in 1..m + 1 {
+                if used[j] { continue };
+                let c = cost[(i0 - 1) * m + j - 1] - u[i0] - v[j];
+                if c < slack[j] {
+                    slack[j] = c;
+                    way[j] = j0
+                };
+                if slack[j] < delta {
+                    delta = slack[j];
+                    j1 = j
+                }
+            }
+            for j in 0..m + 1 {
+                if used[j] {
+                    u[owner[j]] += delta;
+                    v[j] -= delta
+                } else {
+                    slack[j] -= delta
+                }
+            }
+            j0 = j1
+        }
+        while j0 != 0 {
+            let j1 = way[j0];
+            owner[j0] = owner[j1];
+            j0 = j1
+        }
+    }
+    -v[0]
+}
+
+// The fewest instructions that bring every robot of `r` to a shelter of its own; `None` when
+// there is no such placing. Robots are alike, so whenever one stands in another's way the two
+// may trade shelters at no cost, and the fewest instructions are the shortest paths of the best
+// matching of robots to shelters.
+fn fewest(r: &Region) -> Option<Int> with Alloc, Panic {
+    let (n, m) = (r.robots.len(), r.shelters.len());
+    if m < n { return None };
+    let total = assign(&r.costs(), n, m);
+    if total < UNREACHABLE { Some(total) } else { None }
+}
+
+fn part1(rs: &Buf<Region>) -> Int with Alloc, Panic {
+    let product = 1;
+    for r in rs { product *= fewest(r).expect("a region's robots cannot all reach a shelter") }
+    product
+}
+
+// One robot's compartment under broadcast instructions: its open tiles numbered from 0, the
+// robot's first, the tile each instruction takes each of them to and back, and each one's steps
+// to the nearest shelter. Where all the robots stand is one number, in which this robot's tile
+// is the digit of weight `radix`, in base the compartment's size.
+struct Walk {
+    // `next[4 * c + k]`: where tile `c` goes under instruction `k`, itself when walled that way.
+    next: Buf<u32>,
+    // `back[8 * c + 2 * k]` and the one after: the tiles instruction `k` takes to tile `c`, the
+    // one behind it and `c` itself when walled that way; `UNSEEN` for each that is not.
+    back: Buf<u32>,
+    // `far[c]`: the fewest steps from tile `c` to a shelter.
+    far: Buf<u32>,
+    radix: u64,
+}
+
+impl Walk {
+    // This robot's tile in the robots' places `s`.
+    fn at(&self, s: u64) -> usize with Panic {
+        (s / self.radix % u64::from(self.far.len())).wrap::<usize>()
+    }
+}
+
+impl Region {
+    // The compartment of the robot on tile `from`; `None` when another robot shares it, as
+    // robots then get in each other's way, or when it holds no shelter. `local` maps the
+    // region's tiles to the compartment's, `UNSEEN` for the others, on the way in and, when the
+    // compartment is one, out.
+    fn walk(&self, from: usize, radix: u64, local: &mut Buf<u32>) -> Option<Walk> with
+        Alloc,
+        Panic,
+    {
+        let open: Buf<usize> = Buf::new();
+        local[from] = 0;
+        open.push(from);
+        let head: usize = 0;
+        while head < open.len() {
+            let i = open[head];
+            head += 1;
+            for j in self.around(i).iter().copied() {
+                if self.tiles[j] == b'#' || local[j] != UNSEEN { continue };
+                if self.tiles[j] == b'@' { return None };
+                local[j] = u32::try_from(open.len()).expect(
+                    "a compartment of fewer than 2³² tiles",
+                );
+                open.push(j)
+            }
+        }
+        let next: Buf<u32> = Buf::with_capacity(4 * open.len());
+        let far: Buf<u32> = Buf::new();
+        far.resize(open.len(), UNSEEN);
+        let queue: Buf<u32> = Buf::new();
+        for c in 0..open.len() {
+            let i = open[c];
+            let here = local[i];
+            for j in self.around(i).iter().copied() {
+                next.push(if self.tiles[j] == b'#' { here } else { local[j] })
+            }
+            if self.tiles[i] == b'S' {
+                far[c] = 0;
+                queue.push(here)
+            }
+        }
+        for i in &open { local[*i] = UNSEEN }
+        if queue.is_empty() { return None };
+        let back: Buf<u32> = Buf::with_capacity(8 * open.len());
+        for c in 0..open.len() {
+            let here = c.wrap::<u32>();
+            for k in 0..4 {
+                let behind = next[4 * c + (k ^ 2)];
+                back.push(if behind == here { UNSEEN } else { behind });
+                back.push(if next[4 * c + k] == here { here } else { UNSEEN })
+            }
+        }
+        let head: usize = 0;
+        while head < queue.len() {
+            let c = usize::from(queue[head]);
+            head += 1;
+            for k in 0..4 {
+                let d = usize::from(next[4 * c + k]);
+                if far[d] != UNSEEN { continue };
+                far[d] = far[c] + 1;
+                queue.push(next[4 * c + k])
+            }
+        }
+        Some(Walk { next, back, far, radix })
+    }
+}
+
+// Two robots' compartments together: `steps[a * width + b]` is the fewest instructions that bring
+// robot `first` from its tile `a` and robot `second` from its tile `b` to shelters at once,
+// `STUCK` where none do. All the robots need at least what any two of them need.
+struct Pair {
+    first: usize,
+    second: usize,
+    width: usize,
+    steps: Buf<u16>,
+}
+
+// The steps of two robots that never come home together.
+const STUCK: u16 = u16::MAX;
+
+// Robots `first` and `second` of `walks` together: a breadth-first search back from every pair
+// of shelters.
+fn pair(walks: &Buf<Walk>, first: usize, second: usize) -> Pair with Alloc, Panic {
+    let (a, b) = (&walks[first], &walks[second]);
+    let width = b.far.len();
+    let steps: Buf<u16> = Buf::new();
+    steps.resize(a.far.len() * width, STUCK);
+    let queue: Buf<usize> = Buf::new();
+    for x in 0..a.far.len() {
+        if a.far[x] != 0 { continue };
+        for y in 0..width {
+            if b.far[y] != 0 { continue };
+            steps[x * width + y] = 0;
+            queue.push(x * width + y)
+        }
+    }
+    let head: usize = 0;
+    while head < queue.len() {
+        let p = queue[head];
+        head += 1;
+        let (x, y, d) = (p / width, p % width, steps[p] + 1);
+        for k in 0..4 {
+            for i in 0..2 {
+                let u = a.back[8 * x + 2 * k + i];
+                if u == UNSEEN { continue };
+                for j in 0..2 {
+                    let v = b.back[8 * y + 2 * k + j];
+                    if v == UNSEEN { continue };
+                    let q = usize::from(u) * width + usize::from(v);
+                    if steps[q] != STUCK { continue };
+                    steps[q] = d;
+                    queue.push(q)
+                }
+            }
+        }
+    }
+    Pair { first, second, width, steps }
+}
+
+// No count of instructions: what `bound` answers for robots that never come home together, and
+// what a search holds for a place it has not reached.
+const NEVER: u32 = u32::MAX;
+
+// The most places a search keeps a table over, for two robots: their search sees a good part of
+// them, where three robots' sees a few thousand.
+const DENSE: u64 = 1 << 22;
+
+// The fewest instructions found to each place, by its number: a table over all of them when the
+// search sees enough of them, else a hash map of those it reaches. `NEVER` where none is found,
+// 0 for a place that never comes home, as no path improves on that.
+enum Seen {
+    Table(Buf<u32>),
+    Map(HashMap<u64, u32>),
+}
+
+impl Seen {
+    fn slot(&mut self, s: u64) -> &mut u32 with Alloc, Panic {
+        match self {
+            Table(t) => &mut t[s.wrap::<usize>()],
+            Map(m) => m.get_or_insert(s, NEVER),
+        }
+    }
+}
+
+// The fewest instructions that robots on the tiles `at` may yet need: the most that any one of
+// them, or any two together, need; `NEVER` when two of them never come home together.
+fn bound(walks: &Buf<Walk>, pairs: &Buf<Pair>, at: &Buf<usize>) -> u32 with Panic {
+    let h: u32 = 0;
+    for i in 0..walks.len() { h = h.max(walks[i].far[at[i]]) }
+    for p in pairs {
+        let d = p.steps[at[p.first] * p.width + at[p.second]];
+        if d == STUCK { return NEVER };
+        h = h.max(u32::from(d))
+    }
+    h
+}
+
+// The fewest broadcast instructions that bring every robot of `r` to a shelter at once; `None`
+// when no sequence does, when robots share a compartment, or when there are more than 2⁶⁴
+// places. An A* search over where all the robots stand, with a bucket for each bound on the
+// instructions in all. The bound is what each robot needs, and with three robots or more what
+// each pair of them needs; for two robots that pair's table is the whole space, of which the
+// search sees a fraction.
+fn broadcast(r: &Region) -> Option<Int> with Alloc, Panic {
+    let local: Buf<u32> = Buf::new();
+    local.resize(r.tiles.len(), UNSEEN);
+    let walks: Buf<Walk> = Buf::new();
+    let places: u64 = 1;
+    for i in &r.robots {
+        let w = r.walk(*i, places, &mut local)?;
+        places = places.checked_mul(u64::from(w.far.len()))?;
+        walks.push(w)
+    }
+    let pairs: Buf<Pair> = Buf::new();
+    if 2 < walks.len() {
+        for i in 0..walks.len() { for j in i + 1..walks.len() { pairs.push(pair(&walks, i, j)) } }
+    };
+    let (here, at): (Buf<usize>, Buf<usize>) = (Buf::new(), Buf::new());
+    here.resize(walks.len(), 0);
+    at.resize(walks.len(), 0);
+    let h = bound(&walks, &pairs, &at);
+    if h == NEVER { return None };
+    // `buckets[f]`: the places reached in `g` instructions, with `g`, that need `f` in all.
+    let buckets: Buf<Buf<(u64, u32)>> = Buf::new();
+    buckets.resize_with(usize::from(h) + 1, || Buf::new());
+    buckets[usize::from(h)].push((0, 0));
+    let best = if walks.len() <= 2 && places <= DENSE {
+        let t: Buf<u32> = Buf::new();
+        t.resize(places.wrap::<usize>(), NEVER);
+        Table(t)
+    } else {
+        Map(HashMap::new())
+    };
+    *best.slot(0) = 0;
+    let f: usize = usize::from(h);
+    while f < buckets.len() {
+        // A place whose path has since been bettered comes out again, and leads nowhere new.
+        let Some((s, g)) = buckets[f].pop() else {
+            f += 1;
+            continue
+        };
+        if usize::from(g) == f { return Some(Int::from(g)) };
+        for i in 0..walks.len() { here[i] = walks[i].at(s) }
+        for k in 0..4 {
+            let t: u64 = 0;
+            for i in 0..walks.len() {
+                let w = &walks[i];
+                let c = w.next[4 * here[i] + k];
+                at[i] = usize::from(c);
+                t += u64::from(c) * w.radix
+            }
+            if t == s { continue };
+            let seen = best.slot(t);
+            if *seen <= g + 1 { continue };
+            let h = bound(&walks, &pairs, &at);
+            if h == NEVER {
+                *seen = 0;
+                continue
+            };
+            *seen = g + 1;
+            let ft = usize::from(g + 1 + h);
+            if buckets.len() <= ft { buckets.resize_with(ft + 1, || Buf::new()) };
+            buckets[ft].push((t, g + 1))
+        }
+    }
+    None
+}
+
+fn part2(rs: &Buf<Region>) -> Int with Alloc, Panic {
+    let product = 1;
+    for r in rs {
+        product *= broadcast(r).expect("a region's robots share a compartment or never come home")
+    }
+    product
+}
+
+fn main() -> ExitCode with Sys, Env, Alloc, Panic, Stdout, Stderr {
+    let b = with Blocking { input(&cwd().expect("cannot open the working directory"), 10) };
+    solve(10, b, regions, part1, part2)
+}
+
+const EXAMPLE: Str = "###################
+#@#...#@....#@....#
+#.#.#.#.###.#.#####
+#...#.#.#.#.#.#...#
+#.#####.#.#.#.#.#.#
+#....S#...#S#...#S#
+###################
+
+#########################
+#@..#.#@....#@..#.#@....#
+#.###.#.#####.#.#.#####.#
+#.....#.#...#.#.#.#.#...#
+#####.#.#.###.###.#.#.###
+#....S#....S#....S#....S#
+#########################
+
+#########################
+#@..#...#@....#.#@......#
+#.#.#.#.#.#####.#.#.#####
+#.#...#.#.#.....#.#.....#
+#.#######.#.###.#.#####.#
+#...#...#.#...#.#.#...#.#
+#.#.#.###.###.#.#.###.#.#
+#.#....S#.....#S#...#..S#
+#########################
+";
+
+#[test]
+fn example() with Alloc, Panic {
+    let rs = regions(EXAMPLE.as_bytes()).expect("a map");
+    assert_eq(fewest(&rs[0]), Some(28));
+    assert_eq(fewest(&rs[1]), Some(36));
+    assert_eq(fewest(&rs[2]), Some(48));
+    assert_eq(part1(&rs), 48384);
+    assert_eq(broadcast(&rs[0]), Some(21));
+    assert_eq(broadcast(&rs[1]), Some(16));
+    assert_eq(broadcast(&rs[2]), Some(34));
+    assert_eq(part2(&rs), 11424);
+}
+
+// The first region of the example with its third robot walled off.
+const TWO: &[u8] = b"#############\n#@#...#@....#\n#.#.#.#.###.#\n#...#.#.#.#.#\n#.#####.#.#.#\n#....S#...#S#\n#############\n";
+
+#[test]
+fn search_agrees_with_pair_table() with Alloc, Panic {
+    let rs = regions(TWO).expect("a map");
+    let r = &rs[0];
+    let local: Buf<u32> = Buf::new();
+    local.resize(r.tiles.len(), UNSEEN);
+    let walks: Buf<Walk> = Buf::new();
+    walks.push(r.walk(r.robots[0], 1, &mut local).expect("a compartment"));
+    walks.push(r.walk(r.robots[1], 1, &mut local).expect("a compartment"));
+    let p = pair(&walks, 0, 1);
+    assert_eq(broadcast(r), Some(Int::from(p.steps[0])));
+}
+
+#[test]
+fn robots_in_one_corridor() with Alloc, Panic {
+    // Moved one at a time, the robot in front goes to the far shelter first; broadcast, robots
+    // that share a compartment are refused, as they would get in each other's way.
+    let rs = regions(b"######\n#@@SS#\n######\n").expect("a map");
+    assert_eq(fewest(&rs[0]), Some(4));
+    assert_eq(broadcast(&rs[0]), None);
+    let walled = regions(b"#####\n#@#S#\n#####\n").expect("a map");
+    assert_eq(fewest(&walled[0]), None);
+    assert_eq(broadcast(&walled[0]), None);
+}
+
+#[test]
+fn rejects_bad_maps() with Alloc, Panic {
+    assert_eq(assert_err(regions(b"#@S#\n\n#x#\n")), NotATile(1, 0, 1, b'x'));
+    assert_eq(assert_err(regions(b"#@S#\n#.#\n")), Ragged(0, 1));
+}
