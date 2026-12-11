@@ -30,7 +30,8 @@ by their tools: `weir fmt` and `rustfmt` with its defaults.
 | 8 | 0.37 | 0.38 | 1.03× | 87 (+28) | 93 (+50) |
 | 9 | 682.10 | 580.43 | 0.85× | 216 (+26) | 222 (+31) |
 | 10 | 10401.29 | 9292.93 | 0.89× | 410 (+78) | 437 (+79) |
-| **all** | | | | **1610 (+449)** | **1710 (+534)** |
+| 11 | 17.53 | 16.02 | 0.91× | 193 (+33) | 195 (+59) |
+| **all** | | | | **1803 (+482)** | **1905 (+593)** |
 
 `./compare.sh 10` measures one day, `-t 1` gives each run a second instead of 0.3. Whole
 programs: a Weir binary is 142–188 KB, a stripped Rust one 347–394 KB. Day 7 runs end to end,
@@ -99,6 +100,22 @@ startup and file read included, in 556 µs against Rust's 609 µs.
   gap that remains is mostly one std routine: 9.4% of Weir's profile is `Buf::resize` filling
   the 5 MB table, which clones and pushes each element, where Rust's `vec![NEVER; n]` is a
   vectorised fill.
+- **Day 11** (an accumulator program of `acc + K` and `K - acc` steps, some only when
+  `acc < Y` or `acc > Y`; part 2 counts every integer the program takes to 2026, about
+  1.76·10¹⁴ of them): no search. How many locations reach each value is a step function, kept
+  as its jumps, and a step moves the jumps of the values it changes, shifted, or turned over and
+  reversed by `K - acc`. A step therefore adds at most two jumps, at the edge of its condition;
+  the input never holds more than about 100, and the 171 steps take 17 µs. The first version
+  merged the moved and the kept jumps at every step (38 µs against Rust's 31). Then the 80
+  unconditional steps moved everything in place, and a conditional step merged only when the two
+  parts overlap, which 50 of the 91 do. That made 21 µs against 20. Next, each part
+  was kept strictly ascending with no zero jump, so a merge adds up only across the two parts
+  and copies the tails whole: Weir 17 µs, Rust 20.6. The last change was Rust's alone: its
+  `turn` added each jump into `beyond` in the loop that rewrote it, and LLVM kept `beyond` on
+  the stack, a store-to-load chain that was 16.6% of its profile. Summing first
+  (`iter().map(…).sum()`) and rewriting after took Rust to 16 µs. The same split made Weir 1.5%
+  slower, so Weir keeps one loop. Per solve, parsing with part 1 takes 28k cycles in Weir
+  against Rust's 23.6k, and the tally about 48k against 44k.
 
 The pattern: wherever the time is a tight loop over plain data (days 2–4), the two are within
 15%; wherever it is std's text and hashing (days 5–7), Weir's std is tuned for this kind of
@@ -106,7 +123,8 @@ input and Rust's defaults are not. Rust closes most of that gap with crates (`ah
 `rustc-hash`, `itoa`, `memchr::memmem`), which these std-only versions do not use. Day 8's one
 std call that matters is arithmetic, and there Rust's std is the tuned one, by 5%. Day 9 is
 plain data, yet Rust is 15% ahead, all of it in part 2's path joining; day 10's 11% is mostly
-Weir's `Buf::resize`.
+Weir's `Buf::resize`. Day 11 is plain data too, within 9%, after each side took the loop form
+its compiler does best with.
 
 ## What reads differently
 
@@ -183,6 +201,11 @@ Weir's `Buf::resize`.
   `as_chunks::<4>()`, and walks robots, tiles and moves together with `zip` in the search's
   inner loop, where Weir indexes three buffers by `i`. A multi-line test map is a `&str` in
   Rust; Weir's byte strings are one line, so the example is a `Str` read through `as_bytes()`.
+- **Swapping and merging.** Day 11 swaps two buffers each step: `mem::swap(&mut ch, &mut out)`
+  in Rust, three moves through a spare local in Weir, which has no `swap` of two places. Its
+  Rust merges two runs with `while let (Some(&x), Some(&y)) = (a.get(i), b.get(j))` and a
+  `match` on `x.at.cmp(&y.at)`, and cuts the tally with `splice` and a guarded `get_mut`; Weir
+  writes an index loop with `if`/`else if`, and two `insert`s.
 - **Maturity.** Error messages, IDE support and crates are Rust's to lose; Weir's checker
   diagnostics are good (each names its rule and a fix), but the language changes under the
   code, as day 2 shows, and day 9 began by re-blessing `aoc.iface` after a compiler rebuild.
@@ -192,7 +215,7 @@ Weir's `Buf::resize`.
 
 ### Lines of code
 
-The totals are within 7% (1610 against 1710). Most of Rust's extra lines are `rustfmt` laying a
+The totals are within 6% (1803 against 1905). Most of Rust's extra lines are `rustfmt` laying a
 struct literal over several lines once it passes its small default width (`Point { x, y }`
 literals in days 6 and 7, `BadMap::NotGround` in day 3); Weir's formatter keeps them on one.
 Weir spends lines on what Rust derives (`impl Clone for Point = CopyClone;`,

@@ -1,0 +1,288 @@
+//! Day 11: Sprawling Warehouse. https://adventofcode.com/2026/day/11
+use std::buf::{Buf};
+use std::cmp::{DeriveEq, Eq};
+use std::debug::{Debug, DeriveDebug};
+use std::fs::{Blocking, cwd};
+use std::log::{ToStderr};
+use std::string::{Display, Fmt};
+use std::test::{assert_eq, assert_err};
+use aoc::{input, log_level, solve};
+
+// The item number of the hard copy of pi.
+const PI: Int = 2026;
+
+// What an instruction makes of the accumulator.
+enum Op: copy {
+    // `acc + k`
+    Add(Int),
+    // `k - acc`
+    SubFrom(Int),
+}
+
+impl Debug for Op = DeriveDebug;
+
+// Which accumulators an instruction changes.
+enum When: copy {
+    Always,
+    Below(Int),
+    Above(Int),
+}
+
+impl Debug for When = DeriveDebug;
+
+struct Step: copy {
+    op: Op,
+    when: When,
+}
+
+impl Debug for Step = DeriveDebug;
+
+impl Step {
+    fn apply(self, acc: Int) -> Int with Panic {
+        let runs = match self.when {
+            Always => true,
+            Below(y) => acc < y,
+            Above(y) => y < acc,
+        };
+        if !runs { return acc };
+        match self.op {
+            Add(k) => acc + k,
+            SubFrom(k) => k - acc,
+        }
+    }
+}
+
+// Why a line is no instruction; lines count from 0.
+enum BadProgram: copy {
+    NotAnInstruction(usize),
+}
+
+impl Eq for BadProgram = DeriveEq;
+
+impl Debug for BadProgram = DeriveDebug;
+
+impl Display for BadProgram {
+    fn fmt(&self) with Fmt {
+        match *self {
+            NotAnInstruction(line) => (&f"line {line} is no instruction").fmt(),
+        }
+    }
+}
+
+// `acc = acc + K` or `acc = K - acc`, then ` if acc < Y` or ` if acc > Y` or nothing.
+fn step(line: &[u8]) -> Option<Step> {
+    let body = line.strip_prefix(b"acc = ")?;
+    let (op, when) = match body.split_once_str(b" if acc ") {
+        None => (body, Always),
+        Some((op, cond)) => {
+            let when = match cond {
+                [b'<', b' ', y @ ..] => Below(y.parse_int().ok()?),
+                [b'>', b' ', y @ ..] => Above(y.parse_int().ok()?),
+                _ => return None,
+            };
+            (op, when)
+        },
+    };
+    let op = match op.strip_prefix(b"acc + ") {
+        Some(k) => Add(k.parse_int().ok()?),
+        None => SubFrom(op.strip_suffix(b" - acc")?.parse_int().ok()?),
+    };
+    Some(Step { op, when })
+}
+
+fn program(input: &[u8]) -> Result<Buf<Step>, BadProgram> with Alloc {
+    let steps: Buf<Step> = Buf::new();
+    let line: usize = 0;
+    for text in input.lines() {
+        steps.push(step(text).ok_or(NotAnInstruction(line))?);
+        line +%= 1
+    }
+    Ok(steps)
+}
+
+fn run(p: &Buf<Step>, item: Int) -> Int with Panic {
+    let acc = item;
+    for s in p { acc = s.apply(acc) }
+    acc
+}
+
+// From `at` on, `d` more locations reach each value.
+struct Change: copy {
+    at: Int,
+    d: Int,
+}
+
+// How many locations reach each value: `base` below the first change, then each change's `d`
+// added from its `at` on. The changes ascend strictly by `at`, and none is 0.
+struct Tally {
+    base: Int,
+    changes: Buf<Change>,
+}
+
+impl Tally {
+    fn at(&self, y: Int) -> Int with Panic {
+        let n = self.base;
+        for c in &self.changes {
+            if y < c.at { break };
+            n += c.d
+        }
+        n
+    }
+}
+
+// Splits the changes at `c` where the count just below `c` is not 0, so that each part counts 0
+// on the other's side: a change at `c` ends that count below, and the change at `c` above starts
+// it again. Answers how many changes count the values below `c`.
+fn cut(ch: &mut Buf<Change>, base: Int, c: Int) -> usize with Alloc, Panic {
+    let j = ch.partition_point(|e| e.at < c);
+    let v = base + ch[..j].iter().map(|e| e.d).sum();
+    if v == 0 { return j };
+    if j < ch.len() && ch[j].at == c {
+        // A change at `c` already: of `-v`, it ends the count below as it is; else it starts the
+        // count above with `v` more.
+        if ch[j].d == -v { return j + 1 };
+        ch[j].d += v
+    } else {
+        ch.insert(j, Change { at: c, d: v })
+    };
+    ch.insert(j, Change { at: c, d: -v });
+    j + 1
+}
+
+// Moves the values `moved` counts by `op`, `base` the count below its first change; answers the
+// count below its first change after.
+fn turn(op: Op, base: Int, moved: &mut [Change]) -> Int with Panic {
+    match op {
+        Add(k) => {
+            for c in moved.iter_mut() { c.at += k }
+            base
+        },
+        // `k - x` turns the line over: a change at `x` lands at `k - x + 1` the other way, and
+        // the count beyond the last change comes first.
+        SubFrom(k) => {
+            let beyond = base;
+            for c in moved.iter_mut() {
+                beyond += c.d;
+                c.at = k - c.at + 1;
+                c.d = -c.d
+            }
+            moved.reverse();
+            beyond
+        },
+    }
+}
+
+// The sum of `a` and `b` into `out`: two changes at one place add up, and go when they cancel.
+fn merge(a: &[Change], b: &[Change], out: &mut Buf<Change>) with Alloc, Panic {
+    out.clear();
+    let (i, j): (usize, usize) = (0, 0);
+    while i < a.len() && j < b.len() {
+        let (x, y) = (a[i], b[j]);
+        if x.at < y.at {
+            out.push(x);
+            i += 1
+        } else if y.at < x.at {
+            out.push(y);
+            j += 1
+        } else {
+            if x.d != -y.d { out.push(Change { at: x.at, d: x.d + y.d }) };
+            i += 1;
+            j += 1
+        }
+    }
+    out.extend_from_slice(&a[i..]);
+    out.extend_from_slice(&b[j..])
+}
+
+// How many locations the program takes to each value. Before the first step each value is one
+// location's; a step moves the counts of the values it changes onto the values it makes, so a
+// tally changes only at the edges of the instructions' conditions and where those edges move.
+fn tally(p: &Buf<Step>) -> Tally with Alloc, Panic {
+    let base = 1;
+    let ch: Buf<Change> = Buf::new();
+    let out: Buf<Change> = Buf::new();
+    for s in p {
+        // The changes below `j` count from `base`, the rest from 0; the step moves one part.
+        let j = match s.when {
+            Always => {
+                base = turn(s.op, base, &mut ch[..]);
+                continue
+            },
+            Below(y) => {
+                let j = cut(&mut ch, base, y);
+                base = turn(s.op, base, &mut ch[..j]);
+                j
+            },
+            Above(y) => {
+                let j = cut(&mut ch, base, y + 1);
+                base += turn(s.op, 0, &mut ch[j..]);
+                j
+            },
+        };
+        // Each part is in order, so they need merging only when they overlap.
+        if 0 < j && j < ch.len() && ch[j].at <= ch[j - 1].at {
+            merge(&ch[..j], &ch[j..], &mut out);
+            let done = ch;
+            ch = out;
+            out = done
+        }
+    }
+    Tally { base, changes: ch }
+}
+
+fn part1(p: &Buf<Step>) -> Int with Panic {
+    run(p, PI)
+}
+
+fn part2(p: &Buf<Step>) -> Int with Alloc, Panic {
+    tally(p).at(PI)
+}
+
+fn main() -> ExitCode with Sys, Env, Alloc, Panic, Stdout, Stderr {
+    let b = with Blocking { input(&cwd().expect("cannot open the working directory"), 11) };
+    with ToStderr(log_level()) { solve(11, b, program, part1, part2) }
+}
+
+const EXAMPLE: &[u8] = b"acc = acc + 48 if acc < 460\nacc = 1538 - acc\nacc = 2109 - acc if acc > 1055\nacc = acc + 513\nacc = acc + -8 if acc > 1554\nacc = 3937 - acc\nacc = 4773 - acc if acc > 2385\nacc = acc + 1 if acc > 2380\nacc = 4765 - acc if acc < 2382\nacc = acc + -1 if acc < 2384\nacc = 4769 - acc if acc < 2385\nacc = acc + -359\n";
+
+#[test]
+fn example() with Alloc, Panic {
+    let p = program(EXAMPLE).expect("a program");
+    assert_eq(part1(&p), 3545);
+    assert_eq(part2(&p), 40);
+}
+
+// The tally of every value in `lo..hi` against running every location within `reach` of 0, which
+// must hold each location that ends in `lo..hi`.
+fn agrees(doc: &[u8], lo: Int, hi: Int, reach: Int) with Alloc, Panic {
+    let p = program(doc).expect("a program");
+    let seen: Buf<Int> = Buf::new();
+    for _ in lo..hi { seen.push(0) }
+    for x in -reach..reach {
+        let y = run(&p, x);
+        if lo <= y && y < hi { seen[(y - lo).wrap::<usize>()] += 1 }
+    }
+    let t = tally(&p);
+    for y in lo..hi { assert_eq(t.at(y), seen[(y - lo).wrap::<usize>()]) }
+}
+
+#[test]
+fn tally_counts_every_location() with Alloc, Panic {
+    // The example's conditions lie within 2385 and its constants add up to less than 23000, so a
+    // location past 31000 either way stays past every condition and ends past 5000.
+    agrees(EXAMPLE, 0, 5000, 31000);
+    // The last two steps cut where a change already is: the first where it ends the count below,
+    // the second where it does not.
+    agrees(
+        b"acc = acc + 10 if acc > 0\nacc = acc + 3 if acc < 1\nacc = 20 - acc if acc > 10\nacc = acc + -2 if acc < 4\n",
+        -50,
+        50,
+        100,
+    );
+}
+
+#[test]
+fn rejects_bad_lines() with Alloc, Panic {
+    assert_eq(assert_err(program(b"acc = acc + 1\nacc = acc * 2\n")), NotAnInstruction(1));
+    assert_eq(assert_err(program(b"acc = 3 - acc if acc = 2\n")), NotAnInstruction(0));
+}
