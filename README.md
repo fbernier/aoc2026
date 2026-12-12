@@ -6,7 +6,8 @@ A Weir package: one file per day, `dayNN.weir`, beside `aoc.weir`, which every d
 `dir`, under whichever `Fs` handler is installed; a day's `main` reads it
 `with Blocking { input(&cwd()…, day) }`. `solve(day, input, parse, part1, part2)` parses it once
 and prints `part 1: …` and `part 2: …`, or the error `parse` answers instead; a `parse` that
-accepts any input answers `Result<T, Never>`. The parts may report through `std::log`'s `Log`,
+accepts any input answers `Result<T, Never>`. The last day has one puzzle and calls
+`solve_one(day, input, parse, part1)`. The parts may report through `std::log`'s `Log`,
 whose handler `main` installs: `with ToStderr(log_level()) { solve(…) }`, the level from
 `AOC_LOG` (`debug`, `info`, …; warnings only when unset). `ints` pulls every integer out of the
 text.

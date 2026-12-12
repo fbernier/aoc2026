@@ -37,6 +37,22 @@ pub fn solve__aoc2026__aoc<T: drops {Alloc}, E: drops {Alloc} canon(Display__std
   scheduling point: Log not quiet | Panic not quiet | Stderr not quiet | Stdout not quiet
   destroys values of A, B, E, T
   callback parse: envelope edges {A, S}; handed to Alloc, Panic; pinned: Alloc not portable | Log not portable | Panic not portable | Stderr not portable | Stdout not portable; holds part1, part2
-  callback part1: envelope edges {A, S}; handed to Alloc, Panic, Log; pinned: always; holds part2
-  callback part2: envelope edges {A, S}; handed to Alloc, Panic, Log; pinned: always
+  callback part1: envelope edges {A, S}; handed to Alloc, Panic, Log; pinned: always; holds parse, part2
+  callback part2: envelope edges {A, S}; handed to Alloc, Panic, Log; pinned: always; holds parse
   writes regions type A, type B, type E, type T
+  loan of Stdout across the backing of parse
+
+pub fn solve_one__aoc2026__aoc<T: drops {Alloc}, E: drops {Alloc} canon(Display__std__string), A: drops {Alloc} canon(Display__std__string)>[Alloc: Alloc, Panic: Panic, Stdout: Stdout, Stderr: Stderr, Log: Log__std__log](day: Int, input: Result<Buf__std__buf<u8>[_], ErrorKind__std__error>, parse: fn[Alloc: Alloc[_], Panic: Panic {panic: terminal}](&Bytes) -> Result<T, E>, part1: fn[Alloc: Alloc[_], Panic: Panic {panic: terminal}, Log: Log__std__log any](&T) -> A) -> ExitCode
+  bound Alloc: Alloc any
+  bound Panic: Panic { panic: terminal } any
+  bound Stdout: Stdout any
+  bound Stderr: Stderr any
+  bound Log: Log__std__log any
+  may diverge
+  aborts: Alloc.alloc
+  scheduling point: Log not quiet | Panic not quiet | Stderr not quiet | Stdout not quiet
+  destroys values of A, E, T
+  callback parse: envelope edges {A, S}; handed to Alloc, Panic; pinned: Alloc not portable | Log not portable | Panic not portable | Stderr not portable | Stdout not portable; holds part1
+  callback part1: envelope edges {A, S}; handed to Alloc, Panic, Log; pinned: always; holds parse
+  writes regions type A, type E, type T
+  loan of Stdout across the backing of parse

@@ -1,0 +1,458 @@
+//! Day 12: Unfathomable Workshop. https://adventofcode.com/2026/day/12
+use std::buf::{Buf};
+use std::cmp::{DeriveEq, Eq, Reverse};
+use std::debug::{Debug, DeriveDebug};
+use std::fs::{Blocking, cwd};
+use std::heap::{BinaryHeap};
+use std::log::{ToStderr};
+use std::string::{Display, Fmt};
+use std::test::{assert_eq, assert_err};
+use aoc::{input, log_level, solve_one};
+
+// The recursive expansions the workshop gets before every room in it is deployed in mundane mode.
+const EXPANSIONS: usize = 8;
+
+// A block's doors, one in the middle of each side, numbered clockwise from the top: door `d`
+// faces door `d ^ 2` of the block beside it.
+const RIGHT: usize = 1;
+const LEFT: usize = 3;
+
+// The steps of a way that does not exist.
+const NONE: u64 = u64::MAX;
+
+// What a block is to the blocks around it, whether a tile, a room or a room deployed in
+// recursive mode: the fewest steps from each of its doors to each other, `steps[4 * a + b]` from
+// door `a` to door `b`, `NONE` where no way inside it leads.
+//
+// A block meets the blocks beside it only at the middles of its sides: a mundane room's outer
+// wall opens nowhere else, and in the input a block deployed in recursive mode has every door of
+// its outer rooms walled off from the rest of it, but for the one in the middle of each side.
+// The example's blocks do not all keep to that, yet the tests below find it crossed in as few
+// steps through the middles alone as through every tile.
+struct Doors: copy {
+    steps: [u64; 16],
+    // Bit `d` for each door `d` that leads to another; a door that does not is no way in.
+    open: u8,
+}
+
+impl Doors {
+    const WALL: Doors = Doors { steps: [NONE; 16], open: 0 };
+    // A floor tile, all of whose sides are one place.
+    const FLOOR: Doors = Doors { steps: [0; 16], open: 0b1111 };
+}
+
+// A mundane diagram's squares, by what they deploy: the blocks of `TILES`.
+const WALL: u8 = 0;
+const FLOOR: u8 = 1;
+const TILES: [Doors; 2] = [Doors::WALL, Doors::FLOOR];
+
+// The schematic: each room's two diagrams, `n` squares by `n`, the rooms numbered in the order
+// they are described.
+struct Schematic {
+    n: usize,
+    // The rooms room `r` deploys in recursive mode, by number, row by row from
+    // `recursive[r * n * n]`.
+    recursive: Buf<u8>,
+    // Room `r`'s mundane diagram, `WALL` or `FLOOR` for each tile, row by row from
+    // `mundane[r * n * n]`.
+    mundane: Buf<u8>,
+    // Room T, the workshop.
+    workshop: usize,
+}
+
+impl Debug for Schematic = DeriveDebug;
+
+// Why the input is no schematic; lines and columns count from 0.
+enum BadSchematic: copy {
+    // A line that should name a room, as `Room "T":`, and does not.
+    NotARoom(usize),
+    // A diagram's line not as wide as the first diagram's first line.
+    Ragged(usize),
+    // A byte of a mundane diagram that is neither wall nor floor, at its line and column.
+    NotATile(usize, usize, u8),
+    // A room whose mundane diagram opens its outer wall elsewhere than at the middle of a side.
+    OffMiddle(u8),
+    // A room described twice.
+    Twice(u8),
+    // A room deployed in a recursive diagram that the schematic does not describe.
+    Unknown(u8),
+    // A room whose diagrams the input ends within.
+    Unfinished(u8),
+    // No room T.
+    NoWorkshop,
+}
+
+impl Eq for BadSchematic = DeriveEq;
+
+impl Debug for BadSchematic = DeriveDebug;
+
+impl Display for BadSchematic {
+    fn fmt(&self) with Fmt {
+        match *self {
+            NotARoom(y) => (&f"line {y} names no room").fmt(),
+            Ragged(y) => (&f"line {y} is not as wide as the first diagram").fmt(),
+            NotATile(y, x, c) => (&f"line {y}, column {x}: '{char::from(c)}' is no tile").fmt(),
+            OffMiddle(c) => (&f"room {char::from(c)} opens off the middle of a side").fmt(),
+            Twice(c) => (&f"room {char::from(c)} is described twice").fmt(),
+            Unknown(c) => (&f"room {char::from(c)} is deployed but never described").fmt(),
+            Unfinished(c) => (&f"the input ends within room {char::from(c)}").fmt(),
+            NoWorkshop => (&"no room T").fmt(),
+        }
+    }
+}
+
+// Whether the outer wall of the mundane diagram `tiles`, `n` by `n`, opens elsewhere than at the
+// middle of a side.
+fn off_middle(tiles: &[u8], n: usize) -> Bool with Panic {
+    let last = n - 1;
+    for i in 0..n {
+        if i == n / 2 { continue };
+        if tiles[i] == FLOOR
+            || tiles[i * n] == FLOOR
+            || tiles[i * n + last] == FLOOR
+            || tiles[last * n + i] == FLOOR
+        {
+            return true
+        }
+    }
+    false
+}
+
+fn schematic(input: &[u8]) -> Result<Schematic, BadSchematic> with Alloc, Panic {
+    let (names, recursive, mundane): (
+        Buf<u8>,
+        Buf<u8>,
+        Buf<u8>,
+    ) = (Buf::new(), Buf::new(), Buf::new());
+    // The width of every diagram; the lines of the room being read so far, its name's first, then
+    // `n` of each diagram; and the line at hand.
+    let (n, read, y): (usize, usize, usize) = (0, 0, 0);
+    for line in input.lines() {
+        let at = y;
+        y += 1;
+        if line.len() == 0 { continue };
+        if read == 0 {
+            let Some(rest) = line.strip_prefix(b"Room \"") else { return Err(NotARoom(at)) };
+            let [_, b'"', b':'] = rest else { return Err(NotARoom(at)) };
+            names.push(rest[0]);
+            read = 1;
+            continue
+        };
+        if n == 0 { n = line.len() } else if line.len() != n { return Err(Ragged(at)) };
+        if read <= n {
+            recursive.extend_from_bytes(line)
+        } else {
+            for x in 0..line.len() {
+                mundane.push(match line[x] {
+                    b'#' => WALL,
+                    b'.' => FLOOR,
+                    c => return Err(NotATile(at, x, c)),
+                })
+            }
+        };
+        read += 1;
+        if read == 2 * n + 1 { read = 0 }
+    }
+    let Some(last) = names.last() else { return Err(NoWorkshop) };
+    if read != 0 { return Err(Unfinished(*last)) };
+    let area = n * n;
+    let number: [Option<u8>; 256] = [None; 256];
+    for r in 0..names.len() {
+        let name = names[r];
+        if number[usize::from(name)].is_some() { return Err(Twice(name)) };
+        if off_middle(&mundane[r * area..(r + 1) * area], n) { return Err(OffMiddle(name)) };
+        number[usize::from(name)] = Some(r.wrap::<u8>())
+    }
+    for i in 0..recursive.len() {
+        let c = recursive[i];
+        recursive[i] = number[usize::from(c)].ok_or(Unknown(c))?
+    }
+    let workshop = usize::from(number[usize::from(b'T')].ok_or(NoWorkshop)?);
+    Ok(Schematic { n, recursive, mundane, workshop })
+}
+
+// The doors a search from each door must reach, bit `b` for door `b`: every pair once, ...
+const EVERY: [u8; 4] = [0b1110, 0b1100, 0b1000, 0];
+// ... or left to right only, as the workshop is crossed.
+const ACROSS: [u8; 4] = [0, 0, 0, 0b0010];
+
+// Whether door `p`, as `Search` numbers doors, of the parts `diagram` names leads anywhere.
+fn opens(diagram: &[u8], parts: &[Doors], p: usize) -> Bool with Panic {
+    parts[usize::from(diagram[p / 4])].open >> (p % 4) & 1 == 1
+}
+
+// A search between the doors of a block built of `n` blocks by `n`, which keeps its buffers from
+// block to block. Door `d` of part `p`, the blocks counted row by row, is `4 * p + d`.
+struct Search {
+    // Door `d` of the block: door `d` of the part in the middle of that side.
+    middles: [usize; 4],
+    // The door each door opens onto, of the part beside it; itself on the block's edge, where a
+    // step through it betters nothing.
+    facing: Buf<usize>,
+    // The fewest steps to each door found so far, `NONE` where none is.
+    dist: Buf<u64>,
+    // The doors reached, each as its steps then its number, `steps << bits | door`: fewest first.
+    queue: BinaryHeap<Reverse<u64>>,
+    bits: u32,
+}
+
+impl Search {
+    fn new(n: usize) -> Search with Alloc, Panic {
+        let m = n / 2;
+        let middles = [4 * m, 4 * (m * n + n - 1) + 1, 4 * ((n - 1) * n + m) + 2, 4 * m * n + 3];
+        let facing: Buf<usize> = Buf::with_capacity(4 * n * n);
+        for row in 0..n {
+            for col in 0..n {
+                let p = 4 * (row * n + col);
+                facing.push(if 0 < row { p - 4 * n + 2 } else { p });
+                facing.push(if col + 1 < n { p + 4 + 3 } else { p + 1 });
+                facing.push(if row + 1 < n { p + 4 * n } else { p + 2 });
+                facing.push(if 0 < col { p - 4 + 1 } else { p + 3 })
+            }
+        }
+        let dist: Buf<u64> = Buf::new();
+        dist.resize(facing.len(), NONE);
+        let bits = (facing.len() - 1).ilog2() + 1;
+        Search { middles, facing, dist, queue: BinaryHeap::new(), bits }
+    }
+
+    // The block of `n` by `n` parts that `diagram` names, each one of `parts`: the steps between
+    // its doors, from each door `a` to those of `wanted[a]` (bit `b` for door `b`) and back.
+    fn doors(&mut self, diagram: &[u8], parts: &[Doors], wanted: &[u8; 4]) -> Doors with
+        Alloc,
+        Panic,
+    {
+        let out = Doors::WALL;
+        for a in 0..4 { out.steps[5 * a] = 0 }
+        // A door that leads nowhere in its part is reached from nowhere.
+        let open: u8 = 0;
+        for a in 0..4usize { if opens(diagram, parts, self.middles[a]) { open |= 1 << a } }
+        let mask = (1 << self.bits) - 1;
+        for a in 0..4 {
+            let targets = wanted[a] & open;
+            if open >> a & 1 == 0 || targets == 0 { continue };
+            let left = targets.count_ones();
+            self.dist.fill(NONE);
+            self.queue.clear();
+            let from = self.middles[a];
+            self.dist[from] = 0;
+            self.queue.push(Reverse::new(u64::from(from)));
+            while let Some(Reverse { _0: key }) = self.queue.pop() {
+                let p = (key & mask).wrap::<usize>();
+                let d = key >> self.bits;
+                // A door since reached in fewer steps was visited then.
+                if d != self.dist[p] { continue };
+                let (part, door) = (p / 4, p % 4);
+                if targets >> door & 1 == 1 && p == self.middles[door] {
+                    left -= 1;
+                    if left == 0 { break }
+                };
+                let steps = &parts[usize::from(diagram[part])].steps;
+                for e in 0..4 {
+                    // Out through this door, one step to the door it faces, unless that leads
+                    // nowhere; else across the part.
+                    let (q, w) = if e == door {
+                        let q = self.facing[p];
+                        (q, if opens(diagram, parts, q) { 1 } else { NONE })
+                    } else {
+                        (4 * part + e, steps[4 * door + e])
+                    };
+                    if w != NONE && d + w < self.dist[q] {
+                        self.dist[q] = d + w;
+                        // `*` where `<<` would drop the high bits: a door too far for its key traps.
+                        self.queue.push(Reverse::new(((d + w) * (1 << self.bits)) | u64::from(q)))
+                    }
+                }
+            }
+            for b in 0..4usize {
+                if targets >> b & 1 == 1 {
+                    let d = self.dist[self.middles[b]];
+                    out.steps[4 * a + b] = d;
+                    out.steps[4 * b + a] = d;
+                    if d != NONE { out.open |= 1 << a | 1 << b }
+                }
+            }
+        }
+        out
+    }
+}
+
+// The fewest steps across the workshop, from its left column to its right, after `expansions`
+// recursive expansions; `None` when no way leads across. Each room is a block of tiles, then of
+// rooms, a level more each expansion, and each level's doors are found from the level below.
+fn fewest_steps(s: &Schematic, expansions: usize) -> Option<u64> with Alloc, Panic {
+    let area = s.n * s.n;
+    let rooms = s.mundane.len() / area;
+    let search = Search::new(s.n);
+    let (level, next): (Buf<Doors>, Buf<Doors>) = (Buf::with_capacity(rooms), Buf::with_capacity(
+        rooms,
+    ));
+    for r in 0..rooms {
+        level.push(search.doors(&s.mundane[r * area..(r + 1) * area], &TILES[..], &EVERY))
+    }
+    for _ in 0..expansions {
+        next.clear();
+        for r in 0..rooms {
+            next.push(search.doors(&s.recursive[r * area..(r + 1) * area], &level[..], &EVERY))
+        }
+        let done = level;
+        level = next;
+        next = done
+    }
+    let w = s.workshop;
+    let across = search.doors(&s.recursive[w * area..(w + 1) * area], &level[..], &ACROSS);
+    let steps = across.steps[4 * LEFT + RIGHT];
+    if steps == NONE { None } else { Some(steps) }
+}
+
+fn part1(s: &Schematic) -> u64 with Alloc, Panic {
+    fewest_steps(s, EXPANSIONS).expect("no way leads across the workshop")
+}
+
+fn main() -> ExitCode with Sys, Env, Alloc, Panic, Stdout, Stderr {
+    let b = with Blocking { input(&cwd().expect("cannot open the working directory"), 12) };
+    with ToStderr(log_level()) { solve_one(12, b, schematic, part1) }
+}
+
+const EXAMPLE: Str = "Room \"T\":
+
+92tt9
+2929t
+TTt2T
+ttt29
+99t9t
+
+##.##
+##..#
+..#..
+#...#
+##.##
+
+
+Room \"t\":
+
+t9tt9
+9t2tt
+t9t9t
+tt22t
+9tt29
+
+##.##
+##..#
+..#..
+#..##
+##.##
+
+
+Room \"9\":
+
+92229
+ttt9t
+t2ttt
+t9t29
+9tt9t
+
+##.##
+###.#
+..#..
+#.###
+##.##
+
+
+Room \"2\":
+
+92299
+222t2
+222t2
+9t222
+29229
+
+##.##
+#..##
+..#..
+##..#
+##.##
+";
+
+#[test]
+fn example() with Alloc, Panic {
+    let s = schematic(EXAMPLE.as_bytes()).expect("a schematic");
+    assert_eq(fewest_steps(&s, 0), Some(40));
+    assert_eq(part1(&s), 19472200);
+}
+
+// The fewest steps across the workshop after `expansions`, by a breadth-first search over every
+// tile of it.
+fn walk(s: &Schematic, expansions: usize) -> Option<u64> with Alloc, Panic {
+    let n = s.n;
+    let rooms = n.pow((expansions + 1).wrap::<u32>());
+    let side = rooms * n;
+    let open: Buf<Bool> = Buf::with_capacity(side * side);
+    for y in 0..side {
+        for x in 0..side {
+            let (r, span) = (s.workshop, rooms);
+            for _ in 0..expansions + 1 {
+                span /= n;
+                r = usize::from(s.recursive[r * n * n + (y / n / span % n) * n + x / n / span % n])
+            }
+            open.push(s.mundane[r * n * n + y % n * n + x % n] == FLOOR)
+        }
+    }
+    let dist: Buf<u64> = Buf::new();
+    dist.resize(side * side, NONE);
+    let queue: Buf<usize> = Buf::new();
+    for y in 0..side {
+        if open[y * side] {
+            dist[y * side] = 0;
+            queue.push(y * side)
+        }
+    }
+    let head: usize = 0;
+    while head < queue.len() {
+        let i = queue[head];
+        head += 1;
+        let (y, x) = (i / side, i % side);
+        if x == side - 1 { return Some(dist[i]) };
+        let around: [Option<usize>; 4] = [
+            if 0 < y { Some(i - side) } else { None },
+            if x + 1 < side { Some(i + 1) } else { None },
+            if y + 1 < side { Some(i + side) } else { None },
+            if 0 < x { Some(i - 1) } else { None },
+        ];
+        for j in &around {
+            let Some(j) = *j else { continue };
+            if open[j] && dist[j] == NONE {
+                dist[j] = dist[i] + 1;
+                queue.push(j)
+            }
+        }
+    }
+    None
+}
+
+#[test]
+fn middles_cross_as_every_tile_does() with Alloc, Panic {
+    let s = schematic(EXAMPLE.as_bytes()).expect("a schematic");
+    for e in 0..2 { assert_eq(fewest_steps(&s, e), walk(&s, e)) }
+}
+
+#[test]
+fn rejects_bad_schematics() with Alloc, Panic {
+    assert_eq(assert_err(schematic(b"Room T:\n")), NotARoom(0));
+    assert_eq(assert_err(schematic(b"Room \"T\":\n\nT\n\n.#\n")), Ragged(4));
+    assert_eq(assert_err(schematic(b"Room \"T\":\n\nTT\nTT\n\n.x\n")), NotATile(5, 1, b'x'));
+    assert_eq(
+        assert_err(schematic(b"Room \"T\":\n\nT\n\n.\n\nRoom \"T\":\n\nT\n\n.\n")),
+        Twice(b'T'),
+    );
+    assert_eq(
+        assert_err(schematic(b"Room \"T\":\n\nTTT\nTTT\nTTU\n\n#.#\n...\n..#\n")),
+        OffMiddle(b'T'),
+    );
+    assert_eq(
+        assert_err(schematic(b"Room \"T\":\n\nTTT\nTTT\nTTU\n\n#.#\n...\n#.#\n")),
+        Unknown(b'U'),
+    );
+    assert_eq(assert_err(schematic(b"Room \"T\":\n\nTTT\nTTT\nTTT\n\n#.#\n")), Unfinished(b'T'));
+    assert_eq(assert_err(schematic(b"Room \"U\":\n\nU\n\n.\n")), NoWorkshop);
+}

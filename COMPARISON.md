@@ -31,7 +31,8 @@ by their tools: `weir fmt` and `rustfmt` with its defaults.
 | 9 | 682.10 | 580.43 | 0.85× | 216 (+26) | 222 (+31) |
 | 10 | 10401.29 | 9292.93 | 0.89× | 410 (+78) | 437 (+79) |
 | 11 | 17.53 | 16.02 | 0.91× | 193 (+33) | 195 (+59) |
-| **all** | | | | **1803 (+482)** | **1905 (+593)** |
+| 12 | 12772.28 | 9916.33 | 0.78× | 236 (+122) | 254 (+136) |
+| **all** | | | | **2039 (+604)** | **2159 (+729)** |
 
 `./compare.sh 10` measures one day, `-t 1` gives each run a second instead of 0.3. Whole
 programs: a Weir binary is 142–188 KB, a stripped Rust one 347–394 KB. Day 7 runs end to end,
@@ -116,6 +117,27 @@ startup and file read included, in 556 µs against Rust's 609 µs.
   (`iter().map(…).sum()`) and rewriting after took Rust to 16 µs. The same split made Weir 1.5%
   slower, so Weir keeps one loop. Per solve, parsing with part 1 takes 28k cycles in Weir
   against Rust's 23.6k, and the tally about 48k against 44k.
+- **Day 12** (cross a workshop of rooms that recursively deploy rooms, eight expansions deep, then
+  become 19×19 mazes: 19¹⁰ tiles a side; the second star is given for the other 23): no tile is
+  visited. A block, whether a tile, a room or a room deployed recursively, is the 4×4 table of
+  steps between the doors in the middles of its sides, and each level's tables come from the level
+  below by a Dijkstra search over the 19×19 parts' 1,444 doors: three searches per block (from the
+  top, right and bottom doors; the tables are symmetric), 325 blocks in all, the last only left to
+  right. Mundane rooms are the same computation one level down, over two blocks, a wall and a
+  floor. Only the middle doors matter because in the input every other door on a block's outer
+  rooms leads nowhere inside them, at every level; the example's blocks are not sealed so, yet a
+  search of every tile agrees with the tables (the tests do it after zero and one expansion; a
+  search of the whole room graph agreed through four on the example and two on the input). A table
+  of the door each door faces, with a door on the block's edge facing itself so that stepping
+  through it betters nothing, took Weir from 16.0 ms to 14.9; not entering a door that leads
+  nowhere in its part, from 14.9 to 13.0; the two together took Rust from 11.7 to 9.9. Both use
+  their std's binary heap over keys packing steps over door, `steps << bits | door`, built with a
+  trapping `*` so a key too far to pack traps. The searches are branch-bound: 1.3 million branch
+  misses per solve in Weir, 1.0 million in Rust, at 49M cycles against 38M and 98M instructions
+  against 66M. Weir's `BinaryHeap` sifts by swaps where Rust's moves a hole, but a hand-written
+  hole heap in Weir ran in the same time, and a radix heap (buckets by the highest bit in which a
+  key's steps differ from the last taken) took 16.5 ms, so the std heap stays: the gap is spread
+  over the loop, its `Buf` bounds checks among it.
 
 The pattern: wherever the time is a tight loop over plain data (days 2–4), the two are within
 15%; wherever it is std's text and hashing (days 5–7), Weir's std is tuned for this kind of
@@ -124,7 +146,8 @@ input and Rust's defaults are not. Rust closes most of that gap with crates (`ah
 std call that matters is arithmetic, and there Rust's std is the tuned one, by 5%. Day 9 is
 plain data, yet Rust is 15% ahead, all of it in part 2's path joining; day 10's 11% is mostly
 Weir's `Buf::resize`. Day 11 is plain data too, within 9%, after each side took the loop form
-its compiler does best with.
+its compiler does best with. Day 12 is plain data and a heap, and Rust is 22% ahead, spread
+over a search loop that mispredicts a third more branches in Weir.
 
 ## What reads differently
 
@@ -206,6 +229,19 @@ its compiler does best with.
   Rust merges two runs with `while let (Some(&x), Some(&y)) = (a.get(i), b.get(j))` and a
   `match` on `x.at.cmp(&y.at)`, and cuts the tally with `splice` and a guarded `get_mut`; Weir
   writes an index loop with `if`/`else if`, and two `insert`s.
+- **Patterns that bind.** Day 12's Rust reads a room's name with
+  `let Some(&[name, b'"', b':']) = line.strip_prefix(b"Room \"")`; Weir refuses to bind an
+  element of a byte view (`S-Match`), so it matches `[_, b'"', b':']` and reads `rest[0]`. A
+  heap entry is `Reverse(key)` in a Rust pattern and `Reverse { _0: key }` in Weir's. Rust cuts
+  the diagrams into rooms with `chunks_exact(area)`; Weir slices `[r * area..(r + 1) * area]`.
+  `#[derive(Debug)]` covers a `[[u64; 4]; 4]` field, where `DeriveDebug` has no canonical
+  `Debug` for an array of 16 (`R-Reflect`), so day 12's table type has none. A struct cannot be
+  named `Queue`, a built-in type name.
+- **Borrowing through a callback.** The shared runner gained `solve_one`, and both runners now
+  share a helper that parses or prints why not. Rust's helper names the input's lifetime,
+  `parse: impl Fn(&'s str) -> Result<T, E>`; Weir's first draft took the owned input and
+  answered the parsed `T`, which `R-Escape` refused, as a `T` may borrow the input unless
+  declared `owned`, so the helper takes the bytes as `&[u8]` and the caller keeps them.
 - **Maturity.** Error messages, IDE support and crates are Rust's to lose; Weir's checker
   diagnostics are good (each names its rule and a fix), but the language changes under the
   code, as day 2 shows, and day 9 began by re-blessing `aoc.iface` after a compiler rebuild.
@@ -215,7 +251,7 @@ its compiler does best with.
 
 ### Lines of code
 
-The totals are within 6% (1803 against 1905). Most of Rust's extra lines are `rustfmt` laying a
+The totals are within 6% (2039 against 2159). Most of Rust's extra lines are `rustfmt` laying a
 struct literal over several lines once it passes its small default width (`Point { x, y }`
 literals in days 6 and 7, `BadMap::NotGround` in day 3); Weir's formatter keeps them on one.
 Weir spends lines on what Rust derives (`impl Clone for Point = CopyClone;`,

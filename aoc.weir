@@ -45,23 +45,50 @@ pub fn solve<T: drops {Alloc}, E: Display + drops {Alloc}, A: Display + drops {A
     part1: fn(&T) -> A with Alloc, Panic {panic: terminal}, Log any,
     part2: fn(&T) -> B with Alloc, Panic {panic: terminal}, Log any,
 ) -> ExitCode with Alloc, Panic, Stdout, Stderr, Log {
-    let b = match input {
-        Ok(b) => b,
-        Err(e) => {
-            eprintln(&f"day {day}: cannot read the input: {e}");
-            return ExitCode::FAILURE
-        },
-    };
-    let t = match parse(b.as_bytes()) {
-        Ok(t) => t,
-        Err(e) => {
-            eprintln(&f"day {day}: {e}");
-            return ExitCode::FAILURE
-        },
-    };
+    let Some(b) = read(day, input) else { return ExitCode::FAILURE };
+    let Some(t) = parsed(day, b.as_bytes(), parse) else { return ExitCode::FAILURE };
     println(&f"part 1: {part1(&t)}");
     println(&f"part 2: {part2(&t)}");
     ExitCode::SUCCESS
+}
+
+/// `solve` for a day of one puzzle, as the last day is: its second star is given for the others.
+pub fn solve_one<T: drops {Alloc}, E: Display + drops {Alloc}, A: Display + drops {Alloc}>(
+    day: Int,
+    input: Result<Buf<u8>, ErrorKind>,
+    parse: fn(&[u8]) -> Result<T, E> with Alloc, Panic {panic: terminal},
+    part1: fn(&T) -> A with Alloc, Panic {panic: terminal}, Log any,
+) -> ExitCode with Alloc, Panic, Stdout, Stderr, Log {
+    let Some(b) = read(day, input) else { return ExitCode::FAILURE };
+    let Some(t) = parsed(day, b.as_bytes(), parse) else { return ExitCode::FAILURE };
+    println(&f"part 1: {part1(&t)}");
+    ExitCode::SUCCESS
+}
+
+// The bytes of `day`'s `input`; `None` once why it could not be read is printed.
+fn read(day: Int, input: Result<Buf<u8>, ErrorKind>) -> Option<Buf<u8>> with Stderr {
+    match input {
+        Ok(b) => Some(b),
+        Err(e) => {
+            eprintln(&f"day {day}: cannot read the input: {e}");
+            None
+        },
+    }
+}
+
+// What `parse` makes of `day`'s input `b`; `None` once why it could not be parsed is printed.
+fn parsed<T: drops {Alloc}, E: Display + drops {Alloc}>(
+    day: Int,
+    b: &[u8],
+    parse: fn(&[u8]) -> Result<T, E> with Alloc, Panic {panic: terminal},
+) -> Option<T> with Alloc, Panic, Stderr {
+    match parse(b) {
+        Ok(t) => Some(t),
+        Err(e) => {
+            eprintln(&f"day {day}: {e}");
+            None
+        },
+    }
 }
 
 /// Every integer written in `b`, in order: a run of decimal digits, negative when a `-` comes

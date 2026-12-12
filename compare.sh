@@ -52,8 +52,11 @@ for f in "$@"; do
     [ -f "$rs" ] && [ -f "$in" ] || continue
 
     # solve(N, b, parse, part1, part2) in Weir; aoc2026::solve(N, aoc2026::input(N), parse, part1, part2) in Rust.
-    set -- $(grep -o 'solve([0-9]*, b, [a-z_0-9]*, [a-z_0-9]*, [a-z_0-9]*)' "$f" | tr '(),' '   ')
-    p=$4 a=$5 b=$6
+    # A day of one puzzle calls solve_one(N, b, parse, part1).
+    set -- $(grep -o 'solve\(_one\)\?([0-9]*, b, [a-z_0-9]*, [a-z_0-9]*\(, [a-z_0-9]*\)\?)' "$f" | tr '(),' '   ')
+    p=$4 a=$5 b=${6:-}
+    wfmt="{$a(&t)}" rcall="format!(\"{}\", $a(&t))"
+    [ -z "$b" ] || wfmt="$wfmt{$b(&t)}" rcall="format!(\"{}{}\", $a(&t), $b(&t))"
     {
         sed '/^fn main/,$d' "$f"
         cat <<EOF
@@ -64,7 +67,7 @@ fn main() -> ExitCode with Sys, Env, Alloc, Panic, Stdout {
     with std::log::Discard {
         for _ in 0..rounds {
             let t = $p(&b[..]).ok().expect("parse");
-            acc +%= f"{$a(&t)}{$b(&t)}".byte_len()
+            acc +%= f"$wfmt".byte_len()
         }
     };
     std::string::println(&f"{acc}");
@@ -87,7 +90,7 @@ fn main() {
     let mut acc = 0usize;
     for _ in 0..rounds {
         let t = $p(std::hint::black_box(&input)).ok().expect("parse");
-        acc = acc.wrapping_add(format!("{}{}", $a(&t), $b(&t)).len());
+        acc = acc.wrapping_add($rcall.len());
     }
     println!("{acc}");
 }
