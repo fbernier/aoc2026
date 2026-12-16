@@ -49,10 +49,9 @@ fn extremes(input: &[u8]) -> Result<Extremes, Never> with Alloc, Panic {
     let counts: Buf<u32> = Buf::new();
     let id: usize = 0;
     let digits = false;
-    for i in 0..input.len() {
-        let c = input[i];
-        if b'0' <= c && c <= b'9' {
-            id = id * 10 + usize::from(c - b'0');
+    for c in input {
+        if b'0' <= *c && *c <= b'9' {
+            id = id * 10 + usize::from(*c - b'0');
             digits = true
         } else if digits {
             if counts.len() <= id { counts.resize(id + 1, 0) };

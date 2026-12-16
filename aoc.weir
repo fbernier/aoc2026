@@ -46,7 +46,7 @@ pub fn solve<T: drops {Alloc}, E: Display + drops {Alloc}, A: Display + drops {A
     part2: fn(&T) -> B with Alloc, Panic {panic: terminal}, Log any,
 ) -> ExitCode with Alloc, Panic, Stdout, Stderr, Log {
     let Some(b) = read(day, input) else { return ExitCode::FAILURE };
-    let Some(t) = parsed(day, b.as_bytes(), parse) else { return ExitCode::FAILURE };
+    let Some(t) = parsed(day, &b[..], parse) else { return ExitCode::FAILURE };
     println(&f"part 1: {part1(&t)}");
     println(&f"part 2: {part2(&t)}");
     ExitCode::SUCCESS
@@ -60,7 +60,7 @@ pub fn solve_one<T: drops {Alloc}, E: Display + drops {Alloc}, A: Display + drop
     part1: fn(&T) -> A with Alloc, Panic {panic: terminal}, Log any,
 ) -> ExitCode with Alloc, Panic, Stdout, Stderr, Log {
     let Some(b) = read(day, input) else { return ExitCode::FAILURE };
-    let Some(t) = parsed(day, b.as_bytes(), parse) else { return ExitCode::FAILURE };
+    let Some(t) = parsed(day, &b[..], parse) else { return ExitCode::FAILURE };
     println(&f"part 1: {part1(&t)}");
     ExitCode::SUCCESS
 }

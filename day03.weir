@@ -228,7 +228,7 @@ fn squares_matches_corners() with Alloc, Panic {
             for _ in 0..size.0 { text.push(if g.next_u64() % 100 < 35 { b'#' } else { b'.' }) };
             text.push(b'\n')
         }
-        let m = parsed(text.as_bytes());
+        let m = parsed(&text[..]);
         assert_eq(squares(&m, Aligned), squares_by_corners(&m, Aligned));
         assert_eq(squares(&m, Any), squares_by_corners(&m, Any));
     }

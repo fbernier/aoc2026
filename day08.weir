@@ -58,10 +58,10 @@ fn fields(input: &[u8]) -> Option<(&[u8], u64, usize)> {
 
 fn pass(input: &[u8]) -> Result<Pass, BadPass> with Alloc {
     let Some((seed, start, len)) = fields(input) else { return Err(Unreadable) };
-    for i in 0..seed.len() { if !is_ascii_alphabetic(seed[i]) { return Err(Unreadable) } }
+    for c in seed { if !is_ascii_alphabetic(*c) { return Err(Unreadable) } }
     if seed.len() < 2 { return Err(ShortSeed) };
     if start == 0 { return Err(NoLetterZero) };
-    Ok(Pass { seed: seed.to_buf(), start: start - 1, len })
+    Ok(Pass { seed: Buf::from_slice(seed), start: start - 1, len })
 }
 
 // Writes letters `p..p + out.len()` of the string grown from `seed` to `out`, the last first when
@@ -77,10 +77,10 @@ fn fill(seed: &[u8], p: u64, out: &mut [u8], rev: Bool) with Panic {
         if at < grown {
             let s = at.wrap::<usize>();
             let m = min(left, seed.len() - s);
-            for i in 0..m {
-                let j = if rev { left - 1 - i } else { done + i };
-                out[j] = seed[s + i]
-            }
+            let lo = if rev { left - m } else { done };
+            let dst = &mut out[lo..lo + m];
+            dst.copy_from_slice(&seed[s..s + m]);
+            if rev { dst.reverse() };
             done += m
         } else {
             // Letter `at` is letter `k` of step `n`'s copy.
@@ -127,7 +127,7 @@ fn example() with Alloc, Panic {
 // Every window of the string grown step by step, across the steps' seams, read back by `fill`.
 #[test]
 fn matches_growing() with Alloc, Panic {
-    let s = b"xyz".to_buf();
+    let s = Buf::from_slice(b"xyz");
     let n: usize = 1;
     while s.len() < 120 {
         for i in 0..n {
@@ -136,7 +136,7 @@ fn matches_growing() with Alloc, Panic {
         }
         n += 1
     }
-    let t = Pass { seed: b"xyz".to_buf(), start: 0, len: 7 };
+    let t = Pass { seed: Buf::from_slice(b"xyz"), start: 0, len: 7 };
     for p in 0..s.len() - 7 { assert_eq(password(&t, u64::from(p)).as_bytes(), &s[p..p + 7]) }
 }
 

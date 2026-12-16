@@ -145,7 +145,7 @@ fn rejects_whitespace_inside() with Panic, Free {
 // The rule as the puzzle states it: before each move, the instruction left that goes furthest.
 fn greedy(p: &[u8]) -> u64 with Panic {
     let left: [usize; 6] = [0; 6];
-    for i in 0..p.len() { left[usize::from(Colour::parse(p[i]).expect("a colour").index())] += 1 };
+    for c in p { left[usize::from(Colour::parse(*c).expect("a colour").index())] += 1 };
     let at = R;
     let total: u64 = 0;
     for _ in 0..p.len() {
@@ -181,7 +181,7 @@ fn part2_matches_greedy() with Alloc, Panic {
                 p.push(letters[k % 6]);
                 k /= 6
             }
-            assert_eq(part2(&program(p.as_bytes())), greedy(p.as_bytes()))
+            assert_eq(part2(&program(&p[..])), greedy(&p[..]))
         }
     }
 }

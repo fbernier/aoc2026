@@ -133,14 +133,14 @@ fn schematic(input: &[u8]) -> Result<Schematic, BadSchematic> with Alloc, Panic 
         if line.len() == 0 { continue };
         if read == 0 {
             let Some(rest) = line.strip_prefix(b"Room \"") else { return Err(NotARoom(at)) };
-            let [_, b'"', b':'] = rest else { return Err(NotARoom(at)) };
-            names.push(rest[0]);
+            let [name, b'"', b':'] = rest else { return Err(NotARoom(at)) };
+            names.push(*name);
             read = 1;
             continue
         };
         if n == 0 { n = line.len() } else if line.len() != n { return Err(Ragged(at)) };
         if read <= n {
-            recursive.extend_from_bytes(line)
+            recursive.extend_from_slice(line)
         } else {
             for x in 0..line.len() {
                 mundane.push(match line[x] {
@@ -288,7 +288,7 @@ fn fewest_steps(s: &Schematic, expansions: usize) -> Option<u64> with Alloc, Pan
         rooms,
     ));
     for r in 0..rooms {
-        level.push(search.doors(&s.mundane[r * area..(r + 1) * area], &TILES[..], &EVERY))
+        level.push(search.doors(&s.mundane[r * area..(r + 1) * area], &TILES, &EVERY))
     }
     for _ in 0..expansions {
         next.clear();

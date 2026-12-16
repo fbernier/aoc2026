@@ -45,7 +45,7 @@ fn barcodes(input: &[u8]) -> Result<Barcodes, NotAColour> with Alloc, Panic {
                 byte => return Err(NotAColour { line: ends.len(), column, byte }),
             }
         }
-        colours.extend_from_bytes(code);
+        colours.extend_from_slice(code);
         ends.push(colours.len())
     }
     Ok(Barcodes { colours, ends })
@@ -74,11 +74,10 @@ fn shortest(code: &[u8]) -> usize with Panic {
 }
 
 fn part1(b: &Barcodes) -> usize with Panic {
-    let all = b.colours.as_bytes();
     let start: usize = 0;
     let total: usize = 0;
     for end in &b.ends {
-        total += shortest(&all[start..*end]);
+        total += shortest(&b.colours[start..*end]);
         start = *end
     }
     total
@@ -86,7 +85,7 @@ fn part1(b: &Barcodes) -> usize with Panic {
 
 // The barcodes joined, newlines dropped, are one barcode.
 fn part2(b: &Barcodes) -> usize with Panic {
-    shortest(b.colours.as_bytes())
+    shortest(&b.colours[..])
 }
 
 fn main() -> ExitCode with Sys, Env, Alloc, Panic, Stdout, Stderr {
@@ -150,10 +149,7 @@ fn fits_matches_pairs() with Alloc, Panic {
                 k /= 3
             }
             for p in 1..len + 1 {
-                assert(
-                    fits(code.as_bytes(), p) == fits_by_pairs(code.as_bytes(), p),
-                    "fits disagrees",
-                )
+                assert(fits(&code[..], p) == fits_by_pairs(&code[..], p), "fits disagrees")
             }
         }
     }

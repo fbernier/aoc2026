@@ -13,7 +13,7 @@ pub fn input__aoc2026__aoc[Fs: Fs__std__fs, Env: Env, Alloc: Alloc](dir: &Dir__s
   holds dir across a migration: Fs.open_errno holds its arguments across a migration
   cleanup on an abort suspends on Fs
 
-pub fn ints__aoc2026__aoc[Alloc: Alloc, Panic: Panic](b: &Bytes) -> Buf__std__buf<Int>[_]
+pub fn ints__aoc2026__aoc[Alloc: Alloc, Panic: Panic](b: &Slice u8) -> Buf__std__buf<Int>[_]
   bound Alloc: Alloc any
   bound Panic: Panic any
   may diverge
@@ -26,7 +26,7 @@ pub fn log_level__aoc2026__aoc[Env: Env, Alloc: Alloc]() -> Level__std__log
   aborts: Alloc.alloc
   scheduling point: Env not quiet
 
-pub fn solve__aoc2026__aoc<T: drops {Alloc}, E: drops {Alloc} canon(Display__std__string), A: drops {Alloc} canon(Display__std__string), B: drops {Alloc} canon(Display__std__string)>[Alloc: Alloc, Panic: Panic, Stdout: Stdout, Stderr: Stderr, Log: Log__std__log](day: Int, input: Result<Buf__std__buf<u8>[_], ErrorKind__std__error>, parse: fn[Alloc: Alloc[_], Panic: Panic {panic: terminal}](&Bytes) -> Result<T, E>, part1: fn[Alloc: Alloc[_], Panic: Panic {panic: terminal}, Log: Log__std__log any](&T) -> A, part2: fn[Alloc: Alloc[_], Panic: Panic {panic: terminal}, Log: Log__std__log any](&T) -> B) -> ExitCode
+pub fn solve__aoc2026__aoc<T: drops {Alloc}, E: drops {Alloc} canon(Display__std__string), A: drops {Alloc} canon(Display__std__string), B: drops {Alloc} canon(Display__std__string)>[Alloc: Alloc, Panic: Panic, Stdout: Stdout, Stderr: Stderr, Log: Log__std__log](day: Int, input: Result<Buf__std__buf<u8>[_], ErrorKind__std__error>, parse: fn[Alloc: Alloc[_], Panic: Panic {panic: terminal}](&Slice u8) -> Result<T, E>, part1: fn[Alloc: Alloc[_], Panic: Panic {panic: terminal}, Log: Log__std__log any](&T) -> A, part2: fn[Alloc: Alloc[_], Panic: Panic {panic: terminal}, Log: Log__std__log any](&T) -> B) -> ExitCode
   bound Alloc: Alloc any
   bound Panic: Panic { panic: terminal } any
   bound Stdout: Stdout any
@@ -42,7 +42,7 @@ pub fn solve__aoc2026__aoc<T: drops {Alloc}, E: drops {Alloc} canon(Display__std
   writes regions type A, type B, type E, type T
   loan of Stdout across the backing of parse
 
-pub fn solve_one__aoc2026__aoc<T: drops {Alloc}, E: drops {Alloc} canon(Display__std__string), A: drops {Alloc} canon(Display__std__string)>[Alloc: Alloc, Panic: Panic, Stdout: Stdout, Stderr: Stderr, Log: Log__std__log](day: Int, input: Result<Buf__std__buf<u8>[_], ErrorKind__std__error>, parse: fn[Alloc: Alloc[_], Panic: Panic {panic: terminal}](&Bytes) -> Result<T, E>, part1: fn[Alloc: Alloc[_], Panic: Panic {panic: terminal}, Log: Log__std__log any](&T) -> A) -> ExitCode
+pub fn solve_one__aoc2026__aoc<T: drops {Alloc}, E: drops {Alloc} canon(Display__std__string), A: drops {Alloc} canon(Display__std__string)>[Alloc: Alloc, Panic: Panic, Stdout: Stdout, Stderr: Stderr, Log: Log__std__log](day: Int, input: Result<Buf__std__buf<u8>[_], ErrorKind__std__error>, parse: fn[Alloc: Alloc[_], Panic: Panic {panic: terminal}](&Slice u8) -> Result<T, E>, part1: fn[Alloc: Alloc[_], Panic: Panic {panic: terminal}, Log: Log__std__log any](&T) -> A) -> ExitCode
   bound Alloc: Alloc any
   bound Panic: Panic { panic: terminal } any
   bound Stdout: Stdout any

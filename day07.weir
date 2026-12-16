@@ -208,10 +208,9 @@ impl Display for BadInstructions {
 fn key(name: &[u8]) -> Option<u64> {
     if name.len() == 0 || 12 < name.len() { return None };
     let k: u64 = 0;
-    for i in 0..name.len() {
-        let c = name[i];
-        if c < b'A' || b'Z' < c { return None };
-        k = k << 5 | u64::from(c -% b'@')
+    for c in name {
+        if *c < b'A' || b'Z' < *c { return None };
+        k = k << 5 | u64::from(*c -% b'@')
     }
     Some(k)
 }

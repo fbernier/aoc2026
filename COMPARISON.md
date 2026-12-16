@@ -20,19 +20,19 @@ by their tools: `weir fmt` and `rustfmt` with its defaults.
 
 | day | Weir µs/solve | Rust µs/solve | Rust/Weir | Weir LOC (+tests) | Rust LOC (+tests) |
 |---|---:|---:|---:|---:|---:|
-| 1 | 4.80 | 10.65 | 2.22× | 81 (+0) | 85 (+0) |
+| 1 | 4.80 | 10.65 | 2.22× | 80 (+0) | 85 (+0) |
 | 2 | 0.88 | 0.99 | 1.12× | 86 (+62) | 84 (+66) |
 | 3 | 1086.68 | 1144.38 | 1.05× | 108 (+87) | 112 (+112) |
-| 4 | 236.45 | 235.15 | 0.99× | 74 (+56) | 68 (+61) |
+| 4 | 236.45 | 235.15 | 0.99× | 73 (+53) | 68 (+61) |
 | 5 | 413.48 | 670.42 | 1.62× | 156 (+26) | 159 (+30) |
 | 6 | 27.76 | 37.34 | 1.35× | 185 (+51) | 229 (+59) |
-| 7 | 124.18 | 154.45 | 1.24× | 207 (+35) | 221 (+46) |
+| 7 | 124.18 | 154.45 | 1.24× | 206 (+35) | 221 (+46) |
 | 8 | 0.37 | 0.38 | 1.03× | 87 (+28) | 93 (+50) |
 | 9 | 682.10 | 580.43 | 0.85× | 216 (+26) | 222 (+31) |
 | 10 | 10401.29 | 9292.93 | 0.89× | 410 (+78) | 437 (+79) |
 | 11 | 17.53 | 16.02 | 0.91× | 193 (+33) | 195 (+59) |
 | 12 | 12772.28 | 9916.33 | 0.78× | 236 (+122) | 254 (+136) |
-| **all** | | | | **2039 (+604)** | **2159 (+729)** |
+| **all** | | | | **2036 (+601)** | **2159 (+729)** |
 
 `./compare.sh 10` measures one day, `-t 1` gives each run a second instead of 0.3. Whole
 programs: a Weir binary is 142–188 KB, a stripped Rust one 347–394 KB. Day 7 runs end to end,
@@ -208,17 +208,17 @@ over a search loop that mispredicts a third more branches in Weir.
 - **Small conveniences**: `self as u8` for an enum's index where Weir writes a `match`;
   `binary_search_by_key` for day 7's sorted insert where Weir walks the terms; a `[t] = …`
   slice pattern binding the one remaining term.
-- **Slices are richer than byte views.** Day 8's Rust copies a seed run with
-  `copy_from_slice` and turns it with `reverse()`, and picks which `&mut` range to write by a
-  closure; Weir's `&mut [u8]` has neither method, so its seed copy is a byte loop that flips the
-  index when the run is backwards. Rust's `lines()` is an `Iterator`, so day 8's parser pulls
-  three lines with `next()?` and keeps each; Weir's lending cursor ends a line at the next pull,
-  so its parser cuts the input with two `split_once(b'\n')` instead.
+- **Lines are kept, ranges are named.** Both copy day 8's seed run with `copy_from_slice` and
+  turn it with `reverse()`; Rust picks which `&mut` range to write by a closure, where Weir
+  computes the range's start in each branch. Rust's `lines()` is an `Iterator`, so day 8's
+  parser pulls three lines with `next()?` and keeps each; Weir's lending cursor ends a line at
+  the next pull, so its parser cuts the input with two `split_once(b'\n')` instead.
 - **Owned values come apart freely.** Day 9's Rust hands back `c.board` from an owned
   `Circuit`; Weir refuses a move out of a field (`W-Move`) and takes the struct apart with
   `let Circuit { board, made, tiles, .. } = c;`. Rust also loops over a small array
-  (`for k in [1, 2]`), where Weir does not iterate a byte array yet and counts sides `0..4u8`,
-  and walks the board's rows with `chunks_exact(…).enumerate()` where Weir computes each index.
+  (`for k in [1, 2]`), where Weir counts sides with a range, `1..3u8` or `0..4u8`, whose bound
+  proves `side(k)`'s `requires k < 4` (an array's elements carry no such fact), and walks the
+  board's rows with `chunks_exact(…).enumerate()` where Weir computes each index.
   Day 10's Rust iterates `self.around(i)` by value; Weir iterates an array only by reference,
   `self.around(i).iter().copied()`. Its Rust views each tile's four moves as an array with
   `as_chunks::<4>()`, and walks robots, tiles and moves together with `zip` in the search's
@@ -227,13 +227,15 @@ over a search loop that mispredicts a third more branches in Weir.
 - **Swapping and merging.** Day 11 swaps two buffers each step: `mem::swap(&mut ch, &mut out)`
   in Rust, three moves through a spare local in Weir, which has no `swap` of two places. Its
   Rust merges two runs with `while let (Some(&x), Some(&y)) = (a.get(i), b.get(j))` and a
-  `match` on `x.at.cmp(&y.at)`, and cuts the tally with `splice` and a guarded `get_mut`; Weir
-  writes an index loop with `if`/`else if`, and two `insert`s.
-- **Patterns that bind.** Day 12's Rust reads a room's name with
-  `let Some(&[name, b'"', b':']) = line.strip_prefix(b"Room \"")`; Weir refuses to bind an
-  element of a byte view (`S-Match`), so it matches `[_, b'"', b':']` and reads `rest[0]`. A
-  heap entry is `Reverse(key)` in a Rust pattern and `Reverse { _0: key }` in Weir's. Rust cuts
-  the diagrams into rooms with `chunks_exact(area)`; Weir slices `[r * area..(r + 1) * area]`.
+  `match` on `x.at.cmp(&y.at)`, and cuts the tally with `splice` and a guarded `get_mut`. A Weir
+  slice's `get` answers an `Option<&T>` too, but that loop measured 4–12% slower on the day, so Weir
+  keeps an index loop with `if`/`else if`, and two `insert`s.
+- **Patterns that bind.** Day 12's Rust reads a room's name with one pattern,
+  `let Some(&[name, b'"', b':']) = line.strip_prefix(b"Room \"")`; Weir strips the prefix with
+  `let … else`, then matches `[name, b'"', b':']` on what is left. A heap entry is
+  `Reverse(key)` in a Rust pattern and `Reverse { _0: key }` in Weir's. Rust cuts the diagrams
+  into rooms with `chunks_exact(area)`; Weir's `for … in v.chunks_exact(n)` takes only a literal
+  length, so it slices `[r * area..(r + 1) * area]`.
   `#[derive(Debug)]` covers a `[[u64; 4]; 4]` field, where `DeriveDebug` has no canonical
   `Debug` for an array of 16 (`R-Reflect`), so day 12's table type has none. A struct cannot be
   named `Queue`, a built-in type name.
@@ -251,7 +253,7 @@ over a search loop that mispredicts a third more branches in Weir.
 
 ### Lines of code
 
-The totals are within 6% (2039 against 2159). Most of Rust's extra lines are `rustfmt` laying a
+The totals are within 6% (2036 against 2159). Most of Rust's extra lines are `rustfmt` laying a
 struct literal over several lines once it passes its small default width (`Point { x, y }`
 literals in days 6 and 7, `BadMap::NotGround` in day 3); Weir's formatter keeps them on one.
 Weir spends lines on what Rust derives (`impl Clone for Point = CopyClone;`,
