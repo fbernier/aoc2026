@@ -64,7 +64,7 @@ impl Debug for BadProgram = DeriveDebug;
 impl Display for BadProgram {
     fn fmt(&self) with Fmt {
         match *self {
-            NotAnInstruction(line) => (&f"line {line} is no instruction").fmt(),
+            NotAnInstruction(line) => f"line {line} is no instruction".fmt(),
         }
     }
 }
@@ -205,7 +205,7 @@ fn tally(p: &Buf<Step>) -> Tally with Alloc, Panic {
         // The changes below `j` count from `base`, the rest from 0; the step moves one part.
         let j = match s.when {
             Always => {
-                base = turn(s.op, base, &mut ch[..]);
+                base = turn(s.op, base, &mut ch);
                 continue
             },
             Below(y) => {

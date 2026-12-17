@@ -104,7 +104,7 @@ impl Debug for BadButton = DeriveDebug;
 
 impl Display for BadButton {
     fn fmt(&self) with Fmt {
-        (&f"button {self.at} is not one the microwave has").fmt()
+        f"button {self.at} is not one the microwave has".fmt()
     }
 }
 
@@ -130,7 +130,7 @@ fn button(word: &[u8]) -> Option<Button> {
 fn buttons(input: &[u8]) -> Result<Buf<Button>, BadButton> with Alloc {
     let out: Buf<Button> = Buf::new();
     for word in split(trim(input), b' ') {
-        let Some(b) = button(word) else { return Err(BadButton { at: out.len() }) };
+        let b = button(word) ?? return Err(BadButton { at: out.len() });
         out.push(b)
     };
     Ok(out)
@@ -176,7 +176,7 @@ fn part2(buttons: &Buf<Button>) -> u64 with Alloc, Panic {
     while let Some(v) = todo.pop() {
         total += v;
         for b in buttons {
-            let Some(w) = b.press(v) else { continue };
+            let w = b.press(v) ?? continue;
             if w > MAX_SHOWN { continue };
             let i = w.wrap::<usize>();
             if !seen[i] {

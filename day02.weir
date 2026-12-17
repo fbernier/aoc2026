@@ -77,7 +77,7 @@ impl Debug for NotAColour = DeriveDebug;
 
 impl Display for NotAColour {
     fn fmt(&self) with Fmt {
-        (&f"not a waypoint colour: '{char::from(self.byte)}' at {self.at}").fmt()
+        f"not a waypoint colour: '{char::from(self.byte)}' at {self.at}".fmt()
     }
 }
 
@@ -181,7 +181,7 @@ fn part2_matches_greedy() with Alloc, Panic {
                 p.push(letters[k % 6]);
                 k /= 6
             }
-            assert_eq(part2(&program(&p[..])), greedy(&p[..]))
+            assert_eq(part2(&program(&p)), greedy(&p))
         }
     }
 }

@@ -117,9 +117,9 @@ impl Debug for BadBoard = DeriveDebug;
 impl Display for BadBoard {
     fn fmt(&self) with Fmt {
         match *self {
-            NotATile(y, x, c) => (&f"row {y}, column {x}: '{char::from(c)}' is no tile").fmt(),
-            Ragged(y) => (&f"row {y} is not as wide as the first").fmt(),
-            Impossible(y, x) => (&f"row {y}, column {x}: no trace fits").fmt(),
+            NotATile(y, x, c) => f"row {y}, column {x}: '{char::from(c)}' is no tile".fmt(),
+            Ragged(y) => f"row {y} is not as wide as the first".fmt(),
+            Impossible(y, x) => f"row {y}, column {x}: no trace fits".fmt(),
         }
     }
 }

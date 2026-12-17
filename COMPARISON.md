@@ -232,7 +232,7 @@ over a search loop that mispredicts a third more branches in Weir.
   keeps an index loop with `if`/`else if`, and two `insert`s.
 - **Patterns that bind.** Day 12's Rust reads a room's name with one pattern,
   `let Some(&[name, b'"', b':']) = line.strip_prefix(b"Room \"")`; Weir strips the prefix with
-  `let … else`, then matches `[name, b'"', b':']` on what is left. A heap entry is
+  `?? return …`, then matches `[name, b'"', b':']` on what is left. A heap entry is
   `Reverse(key)` in a Rust pattern and `Reverse { _0: key }` in Weir's. Rust cuts the diagrams
   into rooms with `chunks_exact(area)`; Weir's `for … in v.chunks_exact(n)` takes only a literal
   length, so it slices `[r * area..(r + 1) * area]`.

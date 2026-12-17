@@ -57,7 +57,7 @@ fn fields(input: &[u8]) -> Option<(&[u8], u64, usize)> {
 }
 
 fn pass(input: &[u8]) -> Result<Pass, BadPass> with Alloc {
-    let Some((seed, start, len)) = fields(input) else { return Err(Unreadable) };
+    let (seed, start, len) = fields(input) ?? return Err(Unreadable);
     for c in seed { if !is_ascii_alphabetic(*c) { return Err(Unreadable) } }
     if seed.len() < 2 { return Err(ShortSeed) };
     if start == 0 { return Err(NoLetterZero) };
@@ -98,7 +98,7 @@ fn fill(seed: &[u8], p: u64, out: &mut [u8], rev: Bool) with Panic {
 // The `t.len` letters from letter `start` of the string grown from `t`'s seed.
 fn password(t: &Pass, start: u64) -> String with Alloc, Panic {
     let out: Buf<u8> = Buf::new();
-    fill(&t.seed[..], start, out.extend_zeroed(t.len), false);
+    fill(&t.seed, start, out.extend_zeroed(t.len), false);
     String::from_utf8(out).expect("a seed of letters grows letters")
 }
 

@@ -8,7 +8,7 @@ use std::env::{arg, var_or};
 use std::error::{ErrorKind};
 use std::fs::{Dir, Fs};
 use std::log::{Level, Log, Warn};
-use std::string::{Display, Fmt, eprintln, println};
+use std::string::{Display, Fmt, String, eprintln, println};
 use std::test::{assert_eq};
 
 /// The input of `day`, read beneath `dir`: the file the first argument names, else
@@ -16,14 +16,14 @@ use std::test::{assert_eq};
 pub fn input(dir: &Dir, day: Int) -> Result<Buf<u8>, ErrorKind> with Fs, Env, Alloc portable {
     match arg(0) {
         Some(p) => dir.read_all(p.as_bytes()),
-        None => dir.read_all(f"input/day{day:02}.txt".as_bytes()),
+        None => dir.read_all(String::from_fmt(f"input/day{day:02}.txt").as_bytes()),
     }
 }
 
 /// The most detailed level of log records a run keeps: `AOC_LOG` names it (`debug`, `info`, …),
 /// else warnings and errors only.
 pub fn log_level() -> Level with Env, Alloc {
-    Level::parse(var_or(b"AOC_LOG", b"warn").as_bytes()).unwrap_or(Warn)
+    Level::parse(var_or(b"AOC_LOG", b"warn").as_bytes()) ?? Warn
 }
 
 /// The error of a parse that cannot fail: it has no value.
@@ -45,10 +45,10 @@ pub fn solve<T: drops {Alloc}, E: Display + drops {Alloc}, A: Display + drops {A
     part1: fn(&T) -> A with Alloc, Panic {panic: terminal}, Log any,
     part2: fn(&T) -> B with Alloc, Panic {panic: terminal}, Log any,
 ) -> ExitCode with Alloc, Panic, Stdout, Stderr, Log {
-    let Some(b) = read(day, input) else { return ExitCode::FAILURE };
-    let Some(t) = parsed(day, &b[..], parse) else { return ExitCode::FAILURE };
-    println(&f"part 1: {part1(&t)}");
-    println(&f"part 2: {part2(&t)}");
+    let b = read(day, input) ?? return ExitCode::FAILURE;
+    let t = parsed(day, &b, parse) ?? return ExitCode::FAILURE;
+    println(f"part 1: {part1(&t)}");
+    println(f"part 2: {part2(&t)}");
     ExitCode::SUCCESS
 }
 
@@ -59,9 +59,9 @@ pub fn solve_one<T: drops {Alloc}, E: Display + drops {Alloc}, A: Display + drop
     parse: fn(&[u8]) -> Result<T, E> with Alloc, Panic {panic: terminal},
     part1: fn(&T) -> A with Alloc, Panic {panic: terminal}, Log any,
 ) -> ExitCode with Alloc, Panic, Stdout, Stderr, Log {
-    let Some(b) = read(day, input) else { return ExitCode::FAILURE };
-    let Some(t) = parsed(day, &b[..], parse) else { return ExitCode::FAILURE };
-    println(&f"part 1: {part1(&t)}");
+    let b = read(day, input) ?? return ExitCode::FAILURE;
+    let t = parsed(day, &b, parse) ?? return ExitCode::FAILURE;
+    println(f"part 1: {part1(&t)}");
     ExitCode::SUCCESS
 }
 
@@ -70,7 +70,7 @@ fn read(day: Int, input: Result<Buf<u8>, ErrorKind>) -> Option<Buf<u8>> with Std
     match input {
         Ok(b) => Some(b),
         Err(e) => {
-            eprintln(&f"day {day}: cannot read the input: {e}");
+            eprintln(f"day {day}: cannot read the input: {e}");
             None
         },
     }
@@ -85,7 +85,7 @@ fn parsed<T: drops {Alloc}, E: Display + drops {Alloc}>(
     match parse(b) {
         Ok(t) => Some(t),
         Err(e) => {
-            eprintln(&f"day {day}: {e}");
+            eprintln(f"day {day}: {e}");
             None
         },
     }

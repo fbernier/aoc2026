@@ -66,11 +66,11 @@ fn main() -> ExitCode with Sys, Env, Alloc, Panic, Stdout {
     let acc: usize = 0;
     with std::log::Discard {
         for _ in 0..rounds {
-            let t = $p(&b[..]).ok().expect("parse");
-            acc +%= f"$wfmt".byte_len()
+            let t = $p(&b).ok().expect("parse");
+            acc +%= std::string::String::from_fmt(f"$wfmt").byte_len()
         }
     };
-    std::string::println(&f"{acc}");
+    std::string::println(f"{acc}");
     ExitCode::SUCCESS
 }
 EOF

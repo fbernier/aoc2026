@@ -24,7 +24,7 @@ impl Debug for Point = DeriveDebug;
 
 impl Display for Point {
     fn fmt(&self) with Fmt {
-        (&f"{self.x},{self.y}").fmt()
+        f"{self.x},{self.y}".fmt()
     }
 }
 
@@ -198,8 +198,8 @@ impl Debug for BadInstructions = DeriveDebug;
 impl Display for BadInstructions {
     fn fmt(&self) with Fmt {
         match *self {
-            NotAnInstruction(line) => (&f"line {line} is no location instruction").fmt(),
-            Contradicts(line) => (&f"line {line} contradicts the lines before it").fmt(),
+            NotAnInstruction(line) => f"line {line} is no location instruction".fmt(),
+            Contradicts(line) => f"line {line} contradicts the lines before it".fmt(),
         }
     }
 }

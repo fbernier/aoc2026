@@ -52,7 +52,7 @@ impl Debug for Point = DeriveDebug;
 
 impl Display for Point {
     fn fmt(&self) with Fmt {
-        (&f"{self.x},{self.y}").fmt()
+        f"{self.x},{self.y}".fmt()
     }
 }
 
@@ -100,7 +100,7 @@ impl Debug for BadManual = DeriveDebug;
 impl Display for BadManual {
     fn fmt(&self) with Fmt {
         match *self {
-            NotWires(line) => (&f"line {line} is not a light, a dash and the lights wired to it").fmt(),
+            NotWires(line) => f"line {line} is not a light, a dash and the lights wired to it".fmt(),
             NotASquare => "the wires form no square grid with a middle".fmt(),
         }
     }

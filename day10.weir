@@ -36,8 +36,8 @@ impl Debug for BadMap = DeriveDebug;
 impl Display for BadMap {
     fn fmt(&self) with Fmt {
         match *self {
-            NotATile(k, y, x, c) => (&f"region {k}, row {y}, column {x}: '{char::from(c)}' is no tile").fmt(),
-            Ragged(k, y) => (&f"region {k}, row {y} is not as wide as the first").fmt(),
+            NotATile(k, y, x, c) => f"region {k}, row {y}, column {x}: '{char::from(c)}' is no tile".fmt(),
+            Ragged(k, y) => f"region {k}, row {y} is not as wide as the first".fmt(),
         }
     }
 }
@@ -434,7 +434,7 @@ fn search(walks: &Buf<Walk>) -> Option<u32> with Visited, Bound, Alloc, Panic, L
             continue
         };
         if usize::from(g) == f {
-            debug(&f"{walks.len()} robots: {g} instructions, {expanded} places expanded");
+            debug(f"{walks.len()} robots: {g} instructions, {expanded} places expanded");
             return Some(g)
         };
         expanded += 1;

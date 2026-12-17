@@ -52,8 +52,8 @@ impl Debug for BadMap = DeriveDebug;
 impl Display for BadMap {
     fn fmt(&self) with Fmt {
         match *self {
-            NotGround(y, x, c) => (&f"row {y}, column {x}: '{char::from(c)}' is neither '#' nor '.'").fmt(),
-            Ragged(y) => (&f"row {y} is not as wide as the first").fmt(),
+            NotGround(y, x, c) => f"row {y}, column {x}: '{char::from(c)}' is neither '#' nor '.'".fmt(),
+            Ragged(y) => f"row {y} is not as wide as the first".fmt(),
         }
     }
 }
@@ -228,7 +228,7 @@ fn squares_matches_corners() with Alloc, Panic {
             for _ in 0..size.0 { text.push(if g.next_u64() % 100 < 35 { b'#' } else { b'.' }) };
             text.push(b'\n')
         }
-        let m = parsed(&text[..]);
+        let m = parsed(&text);
         assert_eq(squares(&m, Aligned), squares_by_corners(&m, Aligned));
         assert_eq(squares(&m, Any), squares_by_corners(&m, Any));
     }

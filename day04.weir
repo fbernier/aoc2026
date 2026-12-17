@@ -31,7 +31,7 @@ impl Debug for NotAColour = DeriveDebug;
 
 impl Display for NotAColour {
     fn fmt(&self) with Fmt {
-        (&f"line {self.line}, column {self.column}: '{char::from(self.byte)}' is neither a colour nor '?'").fmt()
+        f"line {self.line}, column {self.column}: '{char::from(self.byte)}' is neither a colour nor '?'".fmt()
     }
 }
 
@@ -85,7 +85,7 @@ fn part1(b: &Barcodes) -> usize with Panic {
 
 // The barcodes joined, newlines dropped, are one barcode.
 fn part2(b: &Barcodes) -> usize with Panic {
-    shortest(&b.colours[..])
+    shortest(&b.colours)
 }
 
 fn main() -> ExitCode with Sys, Env, Alloc, Panic, Stdout, Stderr {
@@ -149,7 +149,7 @@ fn fits_matches_pairs() with Alloc, Panic {
                 k /= 3
             }
             for p in 1..len + 1 {
-                assert(fits(&code[..], p) == fits_by_pairs(&code[..], p), "fits disagrees")
+                assert(fits(&code, p) == fits_by_pairs(&code, p), "fits disagrees")
             }
         }
     }
